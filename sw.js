@@ -1,5 +1,5 @@
-const C = 'wijsbeer-v2';
-const FILES = ['./', './index.html', './manifest.json', './icon.svg', './needle.png', './head.png'];
+const C = 'wijsbeer-v3';
+const FILES = ['./', './index.html', './manifest.json', './icon.svg', './body.png', './hand.png', './head.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))));
 // Netwerk eerst, en elk geslaagd antwoord (ook data/*.json) bewaren zodat de app offline blijft werken.
