@@ -168,7 +168,7 @@ function parseDays(s){ // "Mo-Fr", "Mo,We", "Sa-Mo"
 }
 function openStatus(tag, now=new Date()){
   if(!tag) return {state:'unk'};
-  const t=tag.trim();
+  const t=tag.trim().replace(/,\s+(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/g,';');   // "Mo-Fr 9-18, Sa 9-12" = twee regels
   if(t==='24/7') return {state:'open'};
   const day=now.getDay(), mins=now.getHours()*60+now.getMinutes();
   let known=false, open=false;

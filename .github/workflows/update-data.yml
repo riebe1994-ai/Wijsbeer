@@ -9,6 +9,10 @@ permissions:
   contents: write
   pages: write
 
+concurrency:
+  group: update-data      # nooit twee runs tegelijk
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -43,6 +47,7 @@ jobs:
             echo "Geen wijzigingen."
           else
             git commit -m "Gegevens bijgewerkt ($(date -u +%F))"
+            git pull --rebase origin main
             git push
           fi
 
