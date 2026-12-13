@@ -21,6 +21,8 @@ header{width:100%;max-width:420px;display:flex;justify-content:space-between;ali
 h1{font-size:15px;letter-spacing:.14em;text-transform:uppercase;margin:0;color:var(--text);font-weight:800}
 #status{font-size:12px;color:var(--dim);text-align:right}
 #place{font-size:19px;font-weight:700;text-align:center;min-height:25px;max-width:420px;text-wrap:balance}
+#errdetail{font-size:11px;color:var(--dim);max-width:420px;text-align:center;line-height:1.4;margin-top:-6px}
+#errdetail:empty{display:none}
 #dialwrap{position:relative;width:min(88vw,42vh,380px);aspect-ratio:1;flex:none}
 svg{width:100%;height:100%;display:block;overflow:visible}
 #dial,#needle{transform-origin:50% 50%}
@@ -78,6 +80,7 @@ select{width:100%;max-width:420px;background:var(--panel);color:var(--text);bord
 
 <header><h1>De Wijsbeer</h1><span id="status">Zoeken…</span></header>
 <div id="place">&nbsp;</div>
+<div id="errdetail" role="status"></div>
 
 <div id="dialwrap">
   <svg viewBox="0 0 200 200" role="img" aria-label="Kompas met een wasbeer die wijst">
@@ -121,7 +124,7 @@ const GROUPS = {
              q:['["amenity"="restaurant"]','["amenity"="fast_food"]','["amenity"="cafe"]','["amenity"="nightclub"]'] }
 };
 const DEFAULT_ON = { special:true, general:true, pubs:false, hopeless:false };
-const ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const RETRY_MS = 10000, TIMEOUT_MS = 20000;
 const $ = id => document.getElementById(id);
 const S = { on:{...DEFAULT_ON}, unit:'m', pos:null, heading:null, places:[], fetchedAt:null, fetching:false, revealed:false, pick:null, shownRot:0, targetRot:0, err:'', nextTry:0, radius:0 };
@@ -245,8 +248,9 @@ function update(){
   const r=ranked(), t=target(r);
   if(!S.pos){ $('place').innerHTML='&nbsp;'; return; }
   $('hd').textContent = S.heading==null ? '—' : Math.round(S.heading)+'°';
+  $('errdetail').textContent = (!t && S.err) ? S.err : '';
   if(!t){
-    $('place').textContent = S.fetching ? 'Aan het zoeken binnen '+(S.radius/1000)+' km…' : S.err ? 'Zoeken mislukt ('+S.err+'). Ik probeer opnieuw…' : 'Niets gevonden binnen 30 km';
+    $('place').textContent = S.fetching ? 'Aan het zoeken binnen '+(S.radius/1000)+' km…' : S.err ? 'Alle servers falen. Ik probeer opnieuw…' : 'Niets gevonden binnen 30 km';
     $('dist').textContent='—'; renderList([],null); return; }
   const b=bearing(S.pos,t.p);
   S.targetRot = S.heading==null ? b : norm(b - S.heading);
@@ -309,15 +313,23 @@ function startGPS(){
 async function overpass(query){
   const ctrls=[];
   const attempt = url => {
+    const host=new URL(url).hostname;
     const c=new AbortController(); ctrls.push(c);
     const t=setTimeout(()=>c.abort(),TIMEOUT_MS);
+    const fail = msg => { throw new Error(host+': '+msg); };
     return fetch(url,{method:'POST',body:'data='+encodeURIComponent(query),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:c.signal})
-      .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-      .then(j=>{ if(j.remark && /error|timed out|out of memory/i.test(j.remark)) throw new Error('server overbelast'); return j; })
+      .catch(e=>fail(e.name==='AbortError'?'time-out':'geen verbinding'))
+      .then(async r=>{
+        if(!r.ok) fail('HTTP '+r.status);
+        const txt=await r.text(); let j;
+        try{ j=JSON.parse(txt); }catch(e){ fail('server defect'); }
+        if(j.remark && /error|timed out|out of memory/i.test(j.remark)) fail('overbelast');
+        return j;
+      })
       .finally(()=>clearTimeout(t));
   };
   try{ const res=await Promise.any(ENDPOINTS.map(attempt)); ctrls.forEach(c=>c.abort()); return res; }
-  catch(e){ throw new Error([...new Set((e.errors||[e]).map(x=>x.name==='AbortError'?'time-out':x.message))].join(', ')); }
+  catch(e){ throw new Error((e.errors||[e]).map(x=>x.message).join('; ')); }
 }
 async function refreshPlaces(){
   if(!S.pos||S.fetching||Date.now()<S.nextTry) return;
