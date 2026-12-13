@@ -1,0 +1,10 @@
+{
+  "name": "De Wijsbeer",
+  "short_name": "De Wijsbeer",
+  "description": "De wasbeer wijst je de weg naar de dichtstbijzijnde drankwinkel.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
