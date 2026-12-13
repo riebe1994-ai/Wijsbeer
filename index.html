@@ -43,13 +43,27 @@ svg{width:100%;height:100%;display:block;overflow:visible}
 .stat b{display:block;font-size:16px;font-variant-numeric:tabular-nums}
 .stat span{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
 button.stat{font:inherit;color:inherit;cursor:pointer}
-#list{width:100%;max-width:420px;display:flex;flex-direction:column;gap:6px;flex:none}
-#list h2{margin:4px 2px 0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:600}
-.item{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:9px 12px;font:inherit;color:inherit;cursor:pointer}
-.item[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-.item .nm{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.item .ds{font-variant-numeric:tabular-nums;font-weight:700;font-size:14px}
-.item .hr{grid-column:1/-1;font-size:12px;color:var(--dim);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#list{width:100%;max-width:420px;display:flex;flex-direction:column;gap:8px;flex:none}
+.lhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 2px 0}
+.lhead h2{margin:0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.lhead small{display:block;font-size:11px;color:var(--dim);letter-spacing:0;text-transform:none;margin-top:2px;font-weight:400}
+.btn{font:inherit;font-size:13px;font-weight:700;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:7px 14px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}
+.card2{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:grid;gap:5px}
+.card2[aria-current="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.c-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.c-top a{color:inherit;text-decoration:none;font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.c-top a::after{content:'';position:absolute;inset:0;border-radius:14px}
+.c-ds{font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;white-space:nowrap}
+.c-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.c-addr{font-size:13px}
+.c-addr.none{color:var(--dim)}
+.c-hours{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.c-act{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:12px;position:relative;z-index:1}
+.c-act a{color:var(--text)}
+.c-act button{font:inherit;font-size:12px;font-weight:700;color:var(--accent);background:none;border:0;padding:2px 0;cursor:pointer}
+.c-note{font-size:11px;color:var(--dim);text-align:center;margin:0 2px}
+.chk.wide{grid-column:1/-1}
 .chip{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:2px 8px;border:1px solid currentColor}
 .chip.open{color:var(--ok)} .chip.closed{color:var(--accent)} .chip.unk{color:var(--dim)}
 button:focus-visible,#reveal:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -107,9 +121,9 @@ select{width:100%;max-width:420px;background:var(--panel);color:var(--text);bord
   <button class="stat" id="unit"><b id="unitv">m</b><span>Eenheid</span></button>
 </div>
 
-<div id="list" aria-live="polite"></div>
 
 <div id="filters" role="group" aria-label="Soorten plaatsen"></div>
+<div id="list" aria-live="polite"></div>
 
 <footer id="src"></footer>
 <div id="sim"><input type="range" id="simrange" min="0" max="359" value="0" aria-label="Gesimuleerde richting"></div>
@@ -130,9 +144,9 @@ const DEFAULT_ON = { special:true, general:true, pubs:false, hopeless:false };
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const RETRY_MS = 10000, TIMEOUT_MS = 20000;
 const $ = id => document.getElementById(id);
-const S = { on:{...DEFAULT_ON}, unit:'m', pos:null, heading:null, places:[], fetchedAt:null, fetching:false, revealed:false, pick:null, shownRot:0, targetRot:0, err:'', nextTry:0, radius:0, local:false };
+const S = { on:{...DEFAULT_ON}, unit:'m', pos:null, heading:null, places:[], fetchedAt:null, fetching:false, revealed:false, pick:null, shownRot:0, targetRot:0, err:'', nextTry:0, radius:0, local:false, unk:false, snap:null, snapDirty:true };
 const LOCAL = {};   // groep -> {updated, rows} uit data/*.json (of null als het bestand ontbreekt)
-try { S.unit = localStorage.getItem('dk-unit') || 'm'; const g=JSON.parse(localStorage.getItem('dk-groups')||'null'); if(g) for(const k in DEFAULT_ON) if(typeof g[k]==='boolean') S.on[k]=g[k]; } catch(e){}
+try { S.unit = localStorage.getItem('dk-unit') || 'm'; S.unk=localStorage.getItem('dk-unk')==='1'; const g=JSON.parse(localStorage.getItem('dk-groups')||'null'); if(g) for(const k in DEFAULT_ON) if(typeof g[k]==='boolean') S.on[k]=g[k]; } catch(e){}
 const activeKey = () => Object.keys(GROUPS).filter(k=>S.on[k]).join('+');
 
 /* ---------- wiskunde ---------- */
@@ -210,12 +224,14 @@ function openStatus(tag, now=new Date()){
 
 /* ---------- UI ---------- */
 const filt=$('filters');
-filt.innerHTML=Object.entries(GROUPS).map(([k,g])=>`<label class="chk"><input type="checkbox" id="g-${k}" ${S.on[k]?'checked':''}><span><b>${g.label}</b><small>${g.sub}</small></span></label>`).join('');
+filt.innerHTML=Object.entries(GROUPS).map(([k,g])=>`<label class="chk"><input type="checkbox" id="g-${k}" ${S.on[k]?'checked':''}><span><b>${g.label}</b><small>${g.sub}</small></span></label>`).join('')
+  +`<label class="chk wide"><input type="checkbox" id="u-unk" ${S.unk?'checked':''}><span><b>Uren onbekend</b><small>Ook zaken tonen waarvan niet bekend is of ze open zijn. Dan gok je.</small></span></label>`;
 filt.addEventListener('change',e=>{
+  if(e.target.id==='u-unk'){ S.unk=e.target.checked; try{localStorage.setItem('dk-unk',S.unk?'1':'0')}catch(err){} S.pick=null; snapshot(); update(); return; }
   const k=e.target.id.replace('g-',''); S.on[k]=e.target.checked;
   if(!Object.values(S.on).some(Boolean)){ S.on[k]=true; e.target.checked=true; }   // minstens één
   try{localStorage.setItem('dk-groups',JSON.stringify(S.on))}catch(err){}
-  S.places=[]; S.fetchedAt=null; S.nextTry=0; S.err=''; S.revealed=false; S.pick=null; refreshPlaces(); update();
+  S.places=[]; S.fetchedAt=null; S.nextTry=0; S.err=''; S.revealed=false; S.pick=null; S.snap=null; S.snapDirty=true; refreshPlaces(); update();
 });
 $('unit').addEventListener('click',()=>{ S.unit=S.unit==='m'?'ft':'m'; try{localStorage.setItem('dk-unit',S.unit)}catch(e){} update(); });
 const reveal=$('reveal');
@@ -224,27 +240,55 @@ reveal.addEventListener('click',toggleReveal);
 reveal.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleReveal(); }});
 
 const keyOf = p => p.lat.toFixed(6)+','+p.lon.toFixed(6);
+function statusOf(p){                                  // per minuut hergebruikt
+  const m=Math.floor(Date.now()/60000);
+  if(p._m!==m){ p._m=m; p._s=openStatus(p.hours).state; }
+  return p._s;
+}
 function ranked(){
   if(!S.pos) return [];
-  return S.places.map(p=>({p,d:distance(S.pos,p)})).sort((a,b)=>a.d-b.d);
+  return S.places.map(p=>({p,d:distance(S.pos,p),st:statusOf(p)})).sort((a,b)=>a.d-b.d);
 }
-function target(r){ return r.find(x=>keyOf(x.p)===S.pick) || r[0] || null; }
+const isActive = x => x.st==='open' || (S.unk && x.st==='unk');
+function target(r){ return r.find(x=>keyOf(x.p)===S.pick && isActive(x)) || r.find(isActive) || null; }
 const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const STATE_TXT={open:'Open',closed:'Gesloten',unk:'Uren onbekend'};
+const CARD=['N','NO','O','ZO','Z','ZW','W','NW'];
+const gmaps = p => 'https://www.google.com/maps/search/'+encodeURIComponent([p.name||p.type,p.addr].filter(Boolean).join(', '))+'/@'+p.lat.toFixed(6)+','+p.lon.toFixed(6)+',18z';
+const webUrl = w => /^https?:\/\//i.test(w) ? w : 'https://'+w;
 
-function renderList(r, t){
-  const el=$('list');
-  if(!r.length){ el.innerHTML=''; return; }
-  el.innerHTML='<h2>Dichtstbij</h2>'+r.slice(0,3).map(x=>{
-    const st=openStatus(x.p.hours).state;
-    return `<button class="item" data-k="${keyOf(x.p)}" aria-pressed="${x===t}">
-      <span class="nm">${esc(x.p.name||x.p.type)}</span><span class="ds">${fmtDist(x.d)}</span>
-      <span class="hr"><span class="chip ${st}">${STATE_TXT[st]}</span><span>${esc(x.p.type)}</span>${x.p.hours?'<span>· '+esc(x.p.hours)+'</span>':''}</span></button>`;
-  }).join('');
+/* Lijst: een momentopname. Ververst bij het openen, bij andere vinkjes en met de knop Update. */
+function snapshot(){
+  if(!S.pos||!S.places.length){ S.snap=null; renderSnap(); return; }
+  const r=ranked(), act=r.filter(isActive), items=act.slice(0,10);
+  const last=items.length?items[items.length-1].d:0;
+  S.snap={at:new Date(), items:items.map(x=>({...x,b:bearing(S.pos,x.p)})), closed:r.filter(x=>x.st==='closed'&&x.d<=last).length};
+  S.snapDirty=false; renderSnap();
 }
-$('list').addEventListener('click',e=>{
-  const b=e.target.closest('.item'); if(!b) return;
-  S.pick = (S.pick===b.dataset.k) ? null : b.dataset.k; update();
+function renderSnap(){
+  const el=$('list'), sn=S.snap;
+  if(!sn){ el.innerHTML=''; return; }
+  const t=target(ranked()), tk=t?keyOf(t.p):null;
+  const time=sn.at.toLocaleTimeString('nl-BE',{hour:'2-digit',minute:'2-digit'});
+  el.innerHTML=`<div class="lhead"><h2>${sn.items.length} dichtstbij<small>Bijgewerkt om ${time}</small></h2><button class="btn" id="upd" type="button">Update</button></div>`
+  + (sn.items.length ? sn.items.map(x=>{
+      const p=x.p, k=keyOf(p);
+      const addr=p.addr?`<div class="c-addr">${esc(p.addr)}</div>`:'<div class="c-addr none">Adres niet beschikbaar</div>';
+      const hours=p.hours?`<div class="c-hours">${esc(p.hours.length>110?p.hours.slice(0,110)+'…':p.hours)}</div>`:'<div class="c-hours">Openingsuren niet beschikbaar</div>';
+      const links=[p.phone?`<a href="tel:${esc(p.phone.replace(/[^+\d]/g,''))}">${esc(p.phone)}</a>`:'', p.web?`<a href="${esc(webUrl(p.web))}" target="_blank" rel="noopener">Website</a>`:''].filter(Boolean).join('');
+      return `<article class="card2" ${k===tk?'aria-current="true"':''}>
+        <div class="c-top"><a href="${esc(gmaps(p))}" target="_blank" rel="noopener">${esc(p.name||p.type)}</a><span class="c-ds">${fmtDist(x.d)} ${CARD[Math.round(x.b/45)%8]}</span></div>
+        <div class="c-meta"><span class="chip ${x.st}">${STATE_TXT[x.st]}</span><span>${esc(p.type)}</span></div>
+        ${addr}${hours}
+        <div class="c-act"><button type="button" data-k="${k}">Wijs hierheen</button>${links}</div></article>`;}).join('')
+    : `<div class="c-note">Geen zekere open zaak gevonden${S.unk?'':'. Vink "Uren onbekend" aan om te gokken'}.</div>`)
+  + (sn.closed?`<div class="c-note">${sn.closed} gesloten ${sn.closed===1?'zaak':'zaken'} dichterbij niet getoond.</div>`:'');
+}
+$('list').addEventListener('click',async e=>{
+  const u=e.target.closest('#upd');
+  if(u){ u.disabled=true; u.textContent='Bezig…'; S.fetchedAt=null; S.nextTry=0; try{ await refreshPlaces(); }catch(err){} snapshot(); update(); return; }
+  const b=e.target.closest('button[data-k]'); if(!b) return;
+  S.pick=b.dataset.k; update(); renderSnap();
 });
 
 function update(){
@@ -252,10 +296,10 @@ function update(){
   const r=ranked(), t=target(r);
   if(!S.pos){ $('place').innerHTML='&nbsp;'; return; }
   $('hd').textContent = S.heading==null ? '—' : Math.round(S.heading)+'°';
-  $('errdetail').textContent = (!t && S.err) ? S.err : '';
+  $('errdetail').textContent = (!t && S.err) ? S.err : (t && t.st==='unk') ? 'Openingsuren onbekend: je gokt' : '';
   if(!t){
-    $('place').textContent = S.fetching ? 'Aan het zoeken binnen '+(S.radius/1000)+' km…' : S.err ? 'Alle servers falen. Ik probeer opnieuw…' : 'Niets gevonden binnen 30 km';
-    $('dist').textContent='—'; renderList([],null); return; }
+    $('place').textContent = S.fetching ? 'Aan het zoeken binnen '+(S.radius/1000)+' km…' : S.err ? 'Alle servers falen. Ik probeer opnieuw…' : S.places.length ? (S.unk ? 'Alles in de buurt is gesloten' : 'Geen zeker open zaak in de buurt') : 'Niets gevonden binnen 30 km';
+    $('dist').textContent='—'; return; }
   const b=bearing(S.pos,t.p);
   S.targetRot = S.heading==null ? b : norm(b - S.heading);
   $('place').textContent = t.p.name || t.p.type;
@@ -266,7 +310,6 @@ function update(){
   const f=Math.min(1,Math.max(0,1-(Math.log(Math.max(t.d,20)/20)/Math.log(5000/20))));
   const on=Math.round(f*16);
   [...$('bar').children].forEach((el,i)=>el.classList.toggle('on',i<on));
-  renderList(r,t);
 }
 
 /* ---------- naald animeren ---------- */
@@ -356,7 +399,12 @@ function pickLocal(pos){
     }
   }
   cand.sort((a,b)=>a[0]-b[0]);
-  return cand.slice(0,40).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],type}));
+  return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',type}));
+}
+function contactOf(t){
+  const street=[t['addr:street']||t['addr:place']||'', t['addr:housenumber']||''].join(' ').trim();
+  const town=[t['addr:postcode']||'', t['addr:city']||''].join(' ').trim();
+  return { addr:[street,town].filter(Boolean).join(', '), phone:(t.phone||t['contact:phone']||'').slice(0,30), web:(t.website||t['contact:website']||'').slice(0,120) };
 }
 const MONTHS=['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec'];
 function srcText(){
@@ -378,7 +426,7 @@ async function tryLocal(){
   if(!ok) return false;
   const here={...S.pos}, pl=pickLocal(here);
   if(!pl.length) return false;                        // buiten het gebied van de gegevens: live zoeken
-  S.places=pl; S.fetchedAt=here; S.local=true; S.err=''; renderSrc(); update(); return true;
+  S.places=pl; S.fetchedAt=here; S.local=true; S.err=''; renderSrc(); if(S.snapDirty||!S.snap) snapshot(); update(); return true;
 }
 
 async function refreshPlaces(){
@@ -395,7 +443,7 @@ async function refreshPlaces(){
       const body=act.flatMap(([,g])=>g.q).map(f=>`nwr${f}(around:${radius},${here.lat},${here.lon});`).join('');
       const data=await overpass(`[out:json][timeout:25];(${body});out center tags;`);
       if(key!==activeKey()) return;
-      const list=(data.elements||[]).map(e=>({lat:e.lat??e.center?.lat, lon:e.lon??e.center?.lon, name:e.tags?.name||e.tags?.brand||'', hours:e.tags?.opening_hours||'', type:typeOf(e.tags||{})})).filter(p=>p.lat!=null);
+      const list=(data.elements||[]).map(e=>({lat:e.lat??e.center?.lat, lon:e.lon??e.center?.lon, name:e.tags?.name||e.tags?.brand||'', hours:e.tags?.opening_hours||'', ...contactOf(e.tags||{}), type:typeOf(e.tags||{})})).filter(p=>p.lat!=null);
       S.fetchedAt=here;
       if(list.length){ S.places=list; break; }
       S.places=[];
@@ -404,7 +452,7 @@ async function refreshPlaces(){
     S.err=e.message||'onbekende fout'; S.fetchedAt=null; S.nextTry=Date.now()+RETRY_MS;
     setTimeout(refreshPlaces,RETRY_MS+200);
   }
-  finally{ S.fetching=false; if(key!==activeKey()){ S.nextTry=0; refreshPlaces(); } renderSrc(); update(); }
+  finally{ S.fetching=false; if(key!==activeKey()){ S.nextTry=0; refreshPlaces(); } renderSrc(); if(S.places.length&&(S.snapDirty||!S.snap)) snapshot(); update(); }
 }
 
 /* ---------- starten ---------- */
@@ -416,7 +464,7 @@ $('demo').addEventListener('click',()=>{
     {lat:51.1884,lon:3.5632,name:'Drankenhandel Demo',type:'Drankspeciaalzaak',hours:'Mo-Sa 09:00-18:30; Su off'},
     {lat:51.1900,lon:3.5500,name:'Wijnhuis Demo',type:'Drankspeciaalzaak',hours:'Tu-Sa 10:00-12:30,14:00-19:00'},
     {lat:51.1790,lon:3.5700,name:'Nachtwinkel Demo',type:'Winkel',hours:'24/7'}];
-  S.heading=0; $('status').textContent='Demo-modus'; renderSrc(); update();
+  S.heading=0; $('status').textContent='Demo-modus'; renderSrc(); snapshot(); update();
   $('simrange').addEventListener('input',e=>{ S.heading=+e.target.value; update(); });
 });
 if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(()=>{});

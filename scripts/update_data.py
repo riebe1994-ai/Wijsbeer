@@ -50,7 +50,12 @@ def main(src):
                 seen.add(uid)
             name = (p.get('name') or p.get('brand') or p.get('operator') or '').strip()[:80]
             hours = (p.get('opening_hours') or '').strip()[:200]
-            rows[g].append([round(ll[0], 5), round(ll[1], 5), name, hours])
+            street = ' '.join(x for x in [(p.get('addr:street') or p.get('addr:place') or '').strip(), (p.get('addr:housenumber') or '').strip()] if x)
+            town = ' '.join(x for x in [(p.get('addr:postcode') or '').strip(), (p.get('addr:city') or '').strip()] if x)
+            addr = ', '.join(x for x in [street, town] if x)[:120]
+            phone = (p.get('phone') or p.get('contact:phone') or '').strip()[:30]
+            web = (p.get('website') or p.get('contact:website') or '').strip()[:120]
+            rows[g].append([round(ll[0], 5), round(ll[1], 5), name, hours, addr, phone, web])
     os.makedirs(OUT, exist_ok=True)
     today = datetime.date.today().isoformat(); failed = []
     for g, d in GROUPS.items():
@@ -63,7 +68,7 @@ def main(src):
             except Exception: pass
         updated = old['updated'] if old and old.get('rows') == r else today
         with open(path, 'w', encoding='utf-8') as fh:
-            json.dump({'updated': updated, 'fields': ['lat', 'lon', 'name', 'hours'], 'rows': r}, fh, ensure_ascii=False, separators=(',', ':'))
+            json.dump({'updated': updated, 'fields': ['lat', 'lon', 'name', 'hours', 'addr', 'phone', 'web'], 'rows': r}, fh, ensure_ascii=False, separators=(',', ':'))
         print(f'{g}: {len(r)} plaatsen')
     meta = {}
     for g in GROUPS:
