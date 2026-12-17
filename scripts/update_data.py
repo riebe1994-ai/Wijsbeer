@@ -5,7 +5,7 @@ Alleen standaardbibliotheek nodig.
 Gebruik:  python3 scripts/update_data.py poi.geojsonseq [adressen.geojsonseq aanvullingen.json]
 Omgeving: MIN_SCALE (0 = geen ondergrens, voor tests), OUT_DIR
 """
-import json, os, sys, datetime
+import json, math, os, sys, datetime
 
 OUT = os.environ.get('OUT_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data'))
 SCALE = float(os.environ.get('MIN_SCALE', '1'))
@@ -85,6 +85,30 @@ def add_extras(rows, adr_path, extra_path):
         added += 1
     print(f'aanvullingen toegevoegd: {added} van {len(extras)}')
 
+TILE = 5   # tegels van 1/5 graad (ca. 22 x 14 km): de app laadt enkel de tegels rond je positie
+
+def write_tiles():
+    """Knipt elk groepsbestand in tegels: data/tiles/<groep>/<a>_<b>.json met a = floor(lat*5), b = floor(lon*5).
+    Zo downloadt de app enkele tientallen kB in plaats van het hele land."""
+    base = os.path.join(OUT, 'tiles'); index = {}
+    for g in GROUPS:
+        path = os.path.join(OUT, f'{g}.json')
+        if not os.path.exists(path): continue
+        j = json.load(open(path, encoding='utf-8')); tiles = {}
+        for r in j['rows']:
+            tiles.setdefault(f'{math.floor(r[0] * TILE)}_{math.floor(r[1] * TILE)}', []).append(r)
+        d = os.path.join(base, g); os.makedirs(d, exist_ok=True)
+        for f in os.listdir(d):                                   # verdwenen tegels opruimen
+            if f[:-5] not in tiles: os.remove(os.path.join(d, f))
+        for k, rows in tiles.items():
+            body = json.dumps(rows, ensure_ascii=False, separators=(',', ':'))
+            fp = os.path.join(d, k + '.json')
+            if not os.path.exists(fp) or open(fp, encoding='utf-8').read() != body:
+                with open(fp, 'w', encoding='utf-8') as fh: fh.write(body)
+        index[g] = {'updated': j['updated'], 'tiles': sorted(tiles)}
+    with open(os.path.join(base, 'index.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'size': 1 / TILE, 'groups': index}, fh, separators=(',', ':'))
+
 def main(src, adr_path=None, extra_path=None):
     rows = {g: [] for g in GROUPS}; seen = set()
     with open(src, encoding='utf-8') as fh:
@@ -125,6 +149,7 @@ def main(src, adr_path=None, extra_path=None):
         with open(path, 'w', encoding='utf-8') as fh:
             json.dump({'updated': updated, 'fields': ['lat', 'lon', 'name', 'hours', 'addr', 'phone', 'web'], 'rows': r}, fh, ensure_ascii=False, separators=(',', ':'))
         print(f'{g}: {len(r)} plaatsen')
+    write_tiles()
     meta = {}
     for g in GROUPS:
         p = os.path.join(OUT, f'{g}.json')

@@ -28,6 +28,9 @@ footer a{color:inherit}
 #dialwrap{position:relative;z-index:3;pointer-events:none;width:min(88vw,42vh,380px);aspect-ratio:1;flex:none}
 svg{width:100%;height:100%;display:block;overflow:visible}
 #dial,#needle{transform-origin:50% 50%}
+#needle.aligned #hand{filter:drop-shadow(0 0 2.5px #7dff8a) drop-shadow(0 0 1px #7dff8a)}
+#inapp{font-size:13px;color:#ffd27a;max-width:320px;line-height:1.4}
+#inapp:empty{display:none}
 .tick{stroke:var(--dim);stroke-width:1.2}
 .tick.major{stroke:var(--text);stroke-width:2}
 .card{text-transform:uppercase;font-size:14px;font-weight:700;fill:var(--dim);text-anchor:middle;dominant-baseline:central}
@@ -90,6 +93,7 @@ select{width:100%;max-width:420px;background:var(--panel);color:var(--text);bord
   <img src="head.png" alt="Een opgezette wasbeer met een sigaar in zijn mond">
   <h2>De Wijsbeer</h2>
   <p>Wijst je altijd de weg naar de dichtstbijzijnde drankwinkel. Geef toegang tot je locatie en kompas.</p>
+  <p id="inapp"></p>
   <button id="go">Wijs mij de weg</button>
   <button id="demo">Probeer zonder sensoren (demo)</button>
 </div>
@@ -162,7 +166,7 @@ const ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://lz4.overpa
 const RETRY_MS = 10000, TIMEOUT_MS = 20000;
 const $ = id => document.getElementById(id);
 const S = { on:{...DEFAULT_ON}, unit:'m', pos:null, heading:null, places:[], fetchedAt:null, fetching:false, revealed:false, pick:null, shownRot:0, targetRot:0, err:'', nextTry:0, radius:0, local:false, unk:false, snap:null, snapDirty:true };
-const LOCAL = {};   // groep -> {updated, rows} uit data/*.json (of null als het bestand ontbreekt)
+const LOCAL = {};   // groep -> {updated, tiles} uit data/tiles/index.json
 try { S.unit = localStorage.getItem('dk-unit') || 'm'; S.unk=localStorage.getItem('dk-unk')==='1'; const g=JSON.parse(localStorage.getItem('dk-groups')||'null'); if(g) for(const k in DEFAULT_ON) if(typeof g[k]==='boolean') S.on[k]=g[k]; } catch(e){}
 const activeKey = () => Object.keys(GROUPS).filter(k=>S.on[k]).join('+');
 
@@ -206,7 +210,7 @@ function openStatus(tag, now=new Date()){
   for(const rule0 of t.split(';')){
     const rule=rule0.trim(); if(!rule) continue;
     const m=rule.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?)+)?\s*(off|closed|\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:\s*,\s*\d{1,2}:\d{2}-\d{1,2}:\d{2})*)$/i);
-    if(!m) { if(/^PH/.test(rule)) continue; return {state:'unk'}; }
+    if(!m) { if(/^(PH|SH)\b/.test(rule)) continue; return {state:'unk'}; }   // feestdagen/schoolvakanties overslaan
     const days = m[1] ? parseDays(m[1]) : new Set([0,1,2,3,4,5,6]);
     if(!days) return {state:'unk'};
     if(!/^(off|closed)$/i.test(m[2]) && days.has((day+6)%7)){ // loopt door na middernacht
@@ -257,10 +261,32 @@ reveal.addEventListener('click',toggleReveal);
 reveal.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggleReveal(); }});
 
 const keyOf = p => p.lat.toFixed(6)+','+p.lon.toFixed(6);
+/* opening_hours.js (de standaardbibliotheek voor OSM-uren: feestdagen, maanden, zonsondergang, regels die elkaar overschrijven).
+   Ze laadt na het startscherm; tot dan, en voor wat ze niet kent (bv. Belgische schoolvakanties 'SH'), gebruiken we de eigen parser. */
+const OHC=new Map(); let ohV=0;
+function hoursState(tag, now=new Date()){
+  if(!tag) return 'unk';
+  if(window.opening_hours){
+    let o=OHC.get(tag);
+    if(o===undefined){
+      try{ o=new window.opening_hours(tag,{lat:50.85,lon:4.35,address:{country_code:'be',state:'Vlaanderen'}},{tag_key:'opening_hours'}); }catch(e){ o=null; }
+      OHC.set(tag,o);
+    }
+    if(o){ const ce=console.error; console.error=()=>{};
+      try{ return o.getUnknown(now)?'unk':(o.getState(now)?'open':'closed'); }catch(e){ OHC.set(tag,null); }
+      finally{ console.error=ce; } }
+  }
+  return openStatus(tag,now).state;
+}
 function statusOf(p){                                  // per minuut hergebruikt
-  const m=Math.floor(Date.now()/60000);
-  if(p._m!==m){ p._m=m; p._s=openStatus(p.hours).state; }
+  const m=Math.floor(Date.now()/60000)+'/'+ohV;
+  if(p._m!==m){ p._m=m; p._s=hoursState(p.hours); }
   return p._s;
+}
+function loadOH(){
+  const sc=document.createElement('script'); sc.src='lib/opening_hours.min.js'; sc.async=true;
+  sc.onload=()=>{ if(!window.opening_hours) return; ohV++; if(S.snap) snapshot(); update(); };
+  document.head.appendChild(sc);
 }
 function ranked(){
   if(!S.pos) return [];
@@ -313,12 +339,18 @@ function update(){
   const r=ranked(), t=target(r);
   if(!S.pos){ $('place').innerHTML='&nbsp;'; return; }
   $('hd').textContent = S.heading==null ? '—' : Math.round(S.heading)+'°';
-  $('errdetail').textContent = (!t && S.err) ? S.err : (t && t.st==='unk') ? 'Openingsuren onbekend: je gokt' : '';
+  $('errdetail').textContent = (!t && S.err) ? S.err
+    : S.calib ? 'Kompas onnauwkeurig: beweeg je gsm een paar keer in een 8-vorm'
+    : (S.noCompass && S.heading==null) ? 'Geen kompas gevonden: de arm wijst zoals op een kaart met het noorden boven'
+    : (t && t.st==='unk') ? 'Openingsuren onbekend: je gokt' : '';
   if(!t){
     $('place').textContent = S.fetching ? 'Aan het zoeken binnen '+(S.radius/1000)+' km…' : S.err ? 'Alle servers falen. Ik probeer opnieuw…' : S.places.length ? (S.unk ? 'Alles in de buurt is gesloten' : 'Geen zeker open zaak in de buurt') : 'Niets gevonden binnen 30 km';
     $('dist').textContent='—'; return; }
   const b=bearing(S.pos,t.p);
   S.targetRot = S.heading==null ? b : norm(b - S.heading);
+  const al = S.heading!=null && Math.abs(((S.targetRot+540)%360)-180)<10;   // je kijkt de goede kant op
+  if(al && !S.aligned && navigator.vibrate) try{ navigator.vibrate(35); }catch(e){}
+  S.aligned=al; $('needle').classList.toggle('aligned',al);
   $('place').textContent = t.p.name || t.p.type;
   $('br').textContent = Math.round(b)+'°';
   $('hd').textContent = S.heading==null ? '—' : Math.round(S.heading)+'°';
@@ -357,15 +389,20 @@ requestAnimationFrame(frame);
 
 /* ---------- sensoren ---------- */
 let hSmooth=null;
+const screenAngle = () => (screen.orientation && typeof screen.orientation.angle==='number') ? screen.orientation.angle : (window.orientation||0);
+/* gsm-kompassen meten magnetisch noord, peilingen zijn t.o.v. ware noord. In België is het verschil (declinatie, WMM2025)
+   ongeveer +1,9° aan de kust tot +3,1° in Oost-Limburg/Luik. */
+const declination = () => S.pos ? Math.min(4,Math.max(1,2.3+0.27*(S.pos.lon-3))) : 2.3;
 function setHeading(h){
   if(h==null||isNaN(h)) return;
-  h=norm(h);
+  h=norm(h+screenAngle()+declination());
   if(hSmooth==null) hSmooth=h;
   else { const d=((h-hSmooth+540)%360)-180; hSmooth=norm(hSmooth+d*0.25); }
   S.heading=hSmooth; update();
 }
 function onOrient(e){
-  if(typeof e.webkitCompassHeading==='number') return setHeading(e.webkitCompassHeading);
+  if(typeof e.webkitCompassAccuracy==='number') S.calib = e.webkitCompassAccuracy<0 || e.webkitCompassAccuracy>25;
+  if(typeof e.webkitCompassHeading==='number' && e.webkitCompassHeading>=0) return setHeading(e.webkitCompassHeading);
   if(e.alpha==null) return;
   if(e.type==='deviceorientationabsolute' || e.absolute) setHeading(360-e.alpha);
 }
@@ -376,7 +413,14 @@ async function startSensors(){
   }
   window.addEventListener('deviceorientationabsolute',onOrient,true);
   window.addEventListener('deviceorientation',onOrient,true);
+  setTimeout(()=>{ if(S.heading==null){ S.noCompass=true; update(); } },4000);
 }
+/* scherm aan laten zolang de app open is */
+let wakeLock=null;
+async function keepAwake(){
+  try{ if('wakeLock' in navigator && document.visibilityState==='visible' && !wakeLock){ wakeLock=await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release',()=>{ wakeLock=null; }); } }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && S.started) keepAwake(); });
 function startGPS(){
   if(!navigator.geolocation){ $('status').textContent='Geen GPS beschikbaar'; return; }
   $('status').textContent='Locatie zoeken…';
@@ -412,29 +456,44 @@ async function overpass(query){
   catch(e){ throw new Error((e.errors||[e]).map(x=>x.message).join('; ')); }
 }
 /* ---------- lokale gegevens (data/*.json, maandelijks bijgewerkt) ---------- */
-const localLoads = {};
-function loadLocal(){
-  const act=Object.keys(GROUPS).filter(k=>S.on[k]);
-  return Promise.all(act.map(k=>localLoads[k] || (localLoads[k]=fetch('data/'+k+'.json')
-    .then(r=>{ if(!r.ok) throw new Error('geen bestand'); return r.json(); })
-    .then(j=>{ if(!Array.isArray(j.rows)||!j.rows.length) throw new Error('leeg'); LOCAL[k]=j; })
-    .catch(()=>{ LOCAL[k]=null; }))))
-    .then(()=>act.every(k=>LOCAL[k]));
+const TILE=5;                                           // tegels van 1/5 graad, zie scripts/update_data.py
+let tileIndex=null;                                    // promise van data/tiles/index.json
+const tileLoads={};                                    // 'groep/a_b' -> promise van rijen
+function loadIndex(){
+  return tileIndex || (tileIndex=fetch('data/tiles/index.json').then(r=>{ if(!r.ok) throw new Error('geen index'); return r.json(); })
+    .then(j=>{ for(const [g,v] of Object.entries(j.groups||{})) LOCAL[g]={updated:v.updated, tiles:new Set(v.tiles)}; return true; })
+    .catch(()=>{ tileIndex=null; return false; }));
 }
-function pickLocal(pos){
-  const cos=Math.cos(rad(pos.lat)), cand=[], now=new Date();
+function loadTile(g,k){
+  return tileLoads[g+'/'+k] || (tileLoads[g+'/'+k]=fetch('data/tiles/'+g+'/'+k+'.json')
+    .then(r=>{ if(!r.ok) throw new Error('tegel '+k); return r.json(); })
+    .catch(e=>{ delete tileLoads[g+'/'+k]; throw e; }));
+}
+async function pickLocal(pos){
+  if(!await loadIndex()) return null;
+  const act=Object.keys(GROUPS).filter(k=>S.on[k]);
+  if(!act.every(k=>LOCAL[k])) return null;
+  const cos=Math.cos(rad(pos.lat)), now=new Date();
   const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-  for(const k of Object.keys(GROUPS)){
-    if(!S.on[k]||!LOCAL[k]) continue;
-    const type=GROUPS[k].type;
-    for(const r of LOCAL[k].rows){
-      if(r[7]){ const [van,tot]=r[7].split('/'); if((van&&today<van)||(tot&&today>tot)) continue; }   // tijdelijk: enkel binnen de periode
-      const dx=(r[1]-pos.lon)*cos, dy=r[0]-pos.lat, d2=dx*dx+dy*dy;
-      if(d2<0.09) cand.push([d2,r,type]);            // ~33 km rond je positie
+  for(const R of [0.12,0.3]){                          // eerst ~13 km, te weinig gevonden? dan ~33 km
+    const jobs=[];
+    for(let a=Math.floor((pos.lat-R)*TILE); a<=Math.floor((pos.lat+R)*TILE); a++)
+      for(let b=Math.floor((pos.lon-R/cos)*TILE); b<=Math.floor((pos.lon+R/cos)*TILE); b++)
+        for(const g of act) if(LOCAL[g].tiles.has(a+'_'+b)) jobs.push(loadTile(g,a+'_'+b).then(rows=>[g,rows]));
+    let parts; try{ parts=await Promise.all(jobs); }catch(e){ return null; }
+    const cand=[];
+    for(const [g,rows] of parts){
+      const type=GROUPS[g].type;
+      for(const r of rows){
+        if(r[7]){ const [van,tot]=r[7].split('/'); if((van&&today<van)||(tot&&today>tot)) continue; }   // tijdelijk: enkel binnen de periode
+        const dx=(r[1]-pos.lon)*cos, dy=r[0]-pos.lat, d2=dx*dx+dy*dy;
+        if(d2<R*R) cand.push([d2,r,type]);
+      }
     }
+    if(cand.length<60 && R<0.3) continue;
+    cand.sort((a,b)=>a[0]-b[0]);
+    return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',tot:r[7]?r[7].split('/')[1]||'':'',tmp:!!r[7],type}));
   }
-  cand.sort((a,b)=>a[0]-b[0]);
-  return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',tot:r[7]?r[7].split('/')[1]||'':'',tmp:!!r[7],type}));
 }
 function contactOf(t){
   const street=[t['addr:street']||t['addr:place']||'', t['addr:housenumber']||''].join(' ').trim();
@@ -451,16 +510,14 @@ function srcText(){
   return S.places.length ? 'Live opgehaald. ' : '';
 }
 function renderSrc(){
-  $('src').innerHTML=srcText()+'Kaartgegevens © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-bijdragers</a>';
+  $('src').innerHTML=srcText()+'Kaartgegevens © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-bijdragers</a>. Openingsuren via <a href="https://github.com/opening-hours/opening_hours.js" target="_blank" rel="noopener">opening_hours.js</a> (LGPL).';
 }
 async function tryLocal(){
   if(!S.pos) return false;
   const key=activeKey();
-  const ok=await loadLocal();
+  const here={...S.pos}, pl=await pickLocal(here);
   if(key!==activeKey()) return true;                  // vinkjes ondertussen gewijzigd: nieuwe ronde loopt al
-  if(!ok) return false;
-  const here={...S.pos}, pl=pickLocal(here);
-  if(!pl.length) return false;                        // buiten het gebied van de gegevens: live zoeken
+  if(!pl||!pl.length) return false;                   // geen gegevens of buiten België: live zoeken                        // buiten het gebied van de gegevens: live zoeken
   S.places=pl; S.fetchedAt=here; S.local=true; S.err=''; renderSrc(); if(S.snapDirty||!S.snap) snapshot(); update(); return true;
 }
 
@@ -491,8 +548,12 @@ async function refreshPlaces(){
 }
 
 /* ---------- starten ---------- */
-$('go').addEventListener('click',async()=>{ $('start').classList.add('hidden'); await startSensors(); startGPS(); });
+$('go').addEventListener('click',async()=>{ $('start').classList.add('hidden'); S.started=true; await startSensors(); startGPS(); keepAwake(); loadOH(); });
+/* Facebook, Instagram, Messenger… openen links in een eigen browser zonder kompas- of locatietoegang */
+if(/FBAN|FBAV|FB_IAB|Instagram|Messenger|MicroMessenger|Line\/|Snapchat|TikTok|LinkedInApp|GSA\//i.test(navigator.userAgent))
+  $('inapp').textContent='Je zit in de ingebouwde browser van een app. Kompas en locatie werken daar vaak niet: open de Wijsbeer via ⋯ → "Openen in Chrome" of "Openen in Safari".';
 $('demo').addEventListener('click',()=>{
+  loadOH();
   $('start').classList.add('hidden'); $('sim').style.display='block';
   S.pos={lat:51.1860,lon:3.5600};
   S.places=[
