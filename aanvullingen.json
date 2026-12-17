@@ -136,6 +136,16 @@
    ],
    "uren": "",
    "bron": "Riebe: aan het tankstation (Q8 Easy)"
+  },
+  {
+   "naam": "Kerstmarkt Eeklo (kerstweekend)",
+   "groep": "pubs",
+   "lat": 51.18555,
+   "lon": 3.56555,
+   "van": "2026-12-18",
+   "tot": "2026-12-20",
+   "uren": "Fr 17:00-23:00; Sa-Su 11:00-23:00",
+   "bron": "eeklo.be/kerst-in-eeklo"
   }
  ]
 }
