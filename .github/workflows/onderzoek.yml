@@ -1,0 +1,48 @@
+name: Eenmalig onderzoek (Eeklo sportpark)
+on:
+  push:
+    paths: ['.github/workflows/onderzoek.yml']
+permissions:
+  contents: read
+jobs:
+  zoek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - run: curl -fsSL --retry 4 -o be.osm.pbf https://download.geofabrik.de/europe/belgium-latest.osm.pbf
+      - run: |
+          osmium extract -b 3.50,51.15,3.63,51.22 be.osm.pbf -o eeklo.osm.pbf --overwrite
+          osmium export eeklo.osm.pbf -f geojsonseq -o eeklo.geojsonseq --overwrite
+      - shell: python3 {0}
+        run: |
+          import json, math
+          feats=[]
+          for line in open('eeklo.geojsonseq'):
+              line=line.strip('\x1e\n ')
+              if line: feats.append(json.loads(line))
+          def pts(g):
+              t,c=g['type'],g['coordinates']
+              if t=='Point': return [c]
+              if t=='LineString': return c
+              if t=='Polygon': return c[0]
+              if t=='MultiPolygon': return c[0][0]
+              if t=='MultiLineString': return c[0]
+              return []
+          street=[p for f in feats if 'pussemier' in (f['properties'].get('name') or '').lower() for p in pts(f['geometry'])]
+          print('Straatpunten:', len(street))
+          if not street: raise SystemExit('straat niet gevonden')
+          def dist(p):
+              return min(math.hypot((p[0]-s[0])*111320*math.cos(math.radians(51.18)), (p[1]-s[1])*111320) for s in street)
+          keys=('leisure','amenity','shop','sport','building','name','opening_hours','addr:street','addr:housenumber','tourism','club')
+          rows=[]
+          for f in feats:
+              pr=f['properties']
+              if not any(k in pr for k in ('leisure','amenity','shop','club','tourism')): continue
+              if pr.get('amenity') in ('parking','bench','waste_basket','bicycle_parking','recycling','vending_machine','post_box','telephone','parking_entrance','parking_space','charging_station'): continue
+              ps=pts(f['geometry'])
+              if not ps: continue
+              c=[sum(p[0] for p in ps)/len(ps), sum(p[1] for p in ps)/len(ps)]
+              d=dist(c)
+              if d<800: rows.append((round(d),{k:pr[k] for k in keys if k in pr}))
+          for d,t in sorted(rows, key=lambda r:r[0]): print(f'{d:5d} m', t)
