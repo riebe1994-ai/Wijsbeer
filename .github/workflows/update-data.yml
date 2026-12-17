@@ -6,7 +6,7 @@ on:
   workflow_dispatch:           # ook met de hand te starten (tabblad Actions)
   push:                        # en meteen na een wijziging aan het script of deze taak
     branches: [main]
-    paths: ['scripts/update_data.py', '.github/workflows/update-data.yml']
+    paths: ['scripts/update_data.py', '.github/workflows/update-data.yml', 'aanvullingen.json']
 
 permissions:
   contents: write
@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main            # altijd de nieuwste versie, ook als deze run in de wachtrij stond
 
       - name: Osmium installeren
         run: sudo apt-get update && sudo apt-get install -y osmium-tool
@@ -48,8 +50,14 @@ jobs:
           osmium export poi.osm.pbf -f geojsonseq --geometry-types=point,polygon \
             --add-unique-id=type_id -o poi.geojsonseq --overwrite
 
+      - name: Adressen voor de aanvullingen opzoeken
+        run: |
+          straten=$(python3 -c "import json; print(','.join(sorted({p['straat'] for p in json.load(open('aanvullingen.json'))['plaatsen']})))")
+          osmium tags-filter belgium.osm.pbf "nwr/addr:street=$straten" -o adr.osm.pbf --overwrite
+          osmium export adr.osm.pbf -f geojsonseq --geometry-types=point,polygon -o adr.geojsonseq --overwrite
+
       - name: Omzetten naar data/*.json
-        run: python3 scripts/update_data.py poi.geojsonseq
+        run: python3 scripts/update_data.py poi.geojsonseq adr.geojsonseq aanvullingen.json
 
       - name: Wijzigingen opslaan
         run: |
@@ -60,7 +68,7 @@ jobs:
             echo "Geen wijzigingen."
           else
             git commit -m "Gegevens bijgewerkt ($(date -u +%F))"
-            git pull --rebase origin main
+            git pull --rebase -X theirs origin main   # bij een botsing in data/ wint de nieuwste download
             git push
           fi
 

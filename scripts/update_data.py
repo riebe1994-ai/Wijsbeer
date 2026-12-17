@@ -2,7 +2,7 @@
 """Zet een geojsonseq-bestand met Belgische POI's (uit osmium export) om naar compacte JSON per groep in data/.
 Alleen standaardbibliotheek nodig.
 
-Gebruik:  python3 scripts/update_data.py poi.geojsonseq
+Gebruik:  python3 scripts/update_data.py poi.geojsonseq [adressen.geojsonseq aanvullingen.json]
 Omgeving: MIN_SCALE (0 = geen ondergrens, voor tests), OUT_DIR
 """
 import json, os, sys, datetime
@@ -32,7 +32,51 @@ def classify(tags):
             if tags.get(k) in vals: return g
     return None
 
-def main(src):
+def read_seq(path):
+    with open(path, encoding='utf-8') as fh:
+        for line in fh:
+            line = line.strip('\x1e\n ')
+            if not line: continue
+            try: yield json.loads(line)
+            except ValueError: continue
+
+def meters(a, b):
+    import math
+    return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * math.cos(math.radians(a[0])))
+
+def add_extras(rows, adr_path, extra_path):
+    """Plaatsen uit aanvullingen.json via hun adres op de kaart zetten."""
+    extras = json.load(open(extra_path, encoding='utf-8')).get('plaatsen', [])
+    want = {}
+    for e in extras:
+        want.setdefault((e['straat'].strip().lower(), str(e['nr']).strip().lower()), []).append(e)
+    found = {}
+    for f in read_seq(adr_path):
+        p = f.get('properties') or {}
+        key = ((p.get('addr:street') or '').strip().lower(), (p.get('addr:housenumber') or '').strip().lower())
+        if key not in want: continue
+        ll = centroid(f.get('geometry') or {})
+        if not ll: continue
+        for e in want[key]:
+            pc_ok = not e.get('postcode') or p.get('addr:postcode') in (None, '', e['postcode'])
+            near_ok = not e.get('bij') or meters(ll, e['bij']) < 6000
+            if pc_ok and near_ok:
+                found.setdefault(id(e), (ll, p))
+    added = 0
+    for e in extras:
+        g = e.get('groep')
+        if g not in rows: print(f'?? aanvulling {e.get("naam")}: onbekende groep {g}', file=sys.stderr); continue
+        if id(e) not in found: print(f'?? aanvulling {e["naam"]}: adres {e["straat"]} {e["nr"]} niet gevonden', file=sys.stderr); continue
+        ll, p = found[id(e)]
+        nm = e['naam'].strip().lower()
+        if any(r[2].strip().lower() == nm and meters(ll, r) < 150 for gg in rows.values() for r in gg):
+            print(f'-- aanvulling {e["naam"]} staat al in OSM, overgeslagen'); continue
+        addr = f'{e["straat"]} {e["nr"]}, {e.get("postcode", "")} {p.get("addr:city") or e.get("gemeente", "")}'.replace('  ', ' ').strip(' ,')
+        rows[g].append([round(ll[0], 5), round(ll[1], 5), e['naam'][:80], (e.get('uren') or '')[:200], addr[:120], '', ''])
+        added += 1
+    print(f'aanvullingen toegevoegd: {added} van {len(extras)}')
+
+def main(src, adr_path=None, extra_path=None):
     rows = {g: [] for g in GROUPS}; seen = set()
     with open(src, encoding='utf-8') as fh:
         for line in fh:
@@ -56,6 +100,8 @@ def main(src):
             phone = (p.get('phone') or p.get('contact:phone') or '').strip()[:30]
             web = (p.get('website') or p.get('contact:website') or '').strip()[:120]
             rows[g].append([round(ll[0], 5), round(ll[1], 5), name, hours, addr, phone, web])
+    if adr_path and extra_path:
+        add_extras(rows, adr_path, extra_path)
     os.makedirs(OUT, exist_ok=True)
     today = datetime.date.today().isoformat(); failed = []
     for g, d in GROUPS.items():
@@ -79,5 +125,5 @@ def main(src):
     if len(failed) == len(GROUPS): sys.exit('Alle groepen mislukt')
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2: sys.exit(__doc__)
-    main(sys.argv[1])
+    if len(sys.argv) not in (2, 4): sys.exit(__doc__)
+    main(*sys.argv[1:])

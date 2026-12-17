@@ -1,0 +1,15 @@
+{
+  "_uitleg": "Plaatsen die (nog) niet in OpenStreetMap staan. De maandelijkse taak zoekt het adres op in de OSM-adresgegevens en voegt ze toe aan de gekozen groep (special, pubs, general, hopeless). Staat dezelfde naam al binnen 150 m in OSM, dan wordt de aanvulling overgeslagen. 'bij' = ruwe ligging van de gemeente, om dezelfde straatnaam in andere gemeenten uit te sluiten. 'uren' in OSM-formaat, bv. 'Mo-Sa 10:00-22:00', of leeg.",
+  "plaatsen": [
+    {"naam": "Gambrinus",               "groep": "pubs", "straat": "Markt",                "nr": "4",   "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Biljartcafé Den Eiktak",  "groep": "pubs", "straat": "Markt",                "nr": "16",  "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Extra Time",              "groep": "pubs", "straat": "Markt",                "nr": "12",  "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Luxor",                   "groep": "pubs", "straat": "Markt",                "nr": "6",   "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "foursquare"},
+    {"naam": "Café Den Berk",           "groep": "pubs", "straat": "Berkenstraat",         "nr": "1",   "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Café Rubens",             "groep": "pubs", "straat": "Koningin Astridplein", "nr": "10",  "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Pinguin",                 "groep": "pubs", "straat": "Koningin Astridplein", "nr": "42",  "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Express'eau",             "groep": "pubs", "straat": "Koningin Astridplein", "nr": "48",  "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Café St.-Hubert",         "groep": "pubs", "straat": "Raverschootstraat",    "nr": "171", "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsurengids.be"},
+    {"naam": "Backstage",               "groep": "pubs", "straat": "Leopoldlaan",          "nr": "104", "postcode": "9900", "gemeente": "Eeklo", "bij": [51.1855, 3.5655], "uren": "", "bron": "openingsuren.vlaanderen"}
+  ]
+}
