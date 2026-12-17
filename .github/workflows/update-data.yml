@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: '17 3 1 * *'      # elke 1e van de maand, 03:17 UTC
   workflow_dispatch:           # ook met de hand te starten (tabblad Actions)
+  push:                        # en meteen na een wijziging aan het script of deze taak
+    branches: [main]
+    paths: ['scripts/update_data.py', '.github/workflows/update-data.yml']
 
 permissions:
   contents: write
@@ -40,6 +43,7 @@ jobs:
           osmium tags-filter belgium.osm.pbf \
             nwr/shop=alcohol,wine,beverages,supermarket,convenience,department_store \
             nwr/amenity=pub,bar,biergarten,restaurant,fast_food,cafe,nightclub \
+            nwr/leisure=sports_centre,stadium \
             -o poi.osm.pbf --overwrite
           osmium export poi.osm.pbf -f geojsonseq --geometry-types=point,polygon \
             --add-unique-id=type_id -o poi.geojsonseq --overwrite

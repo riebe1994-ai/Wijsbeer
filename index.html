@@ -154,8 +154,8 @@ const GROUPS = {
              q:['["amenity"="pub"]','["amenity"="bar"]','["amenity"="biergarten"]'] },
   general: { label:'Algemene winkels', sub:'Colruyt, Delhaize, Aldi, nachtwinkel…', type:'Winkel',
              q:['["shop"="supermarket"]','["shop"="convenience"]','["shop"="department_store"]'] },
-  hopeless:{ label:'Hopeloze alternatieven', sub:'restaurant, frituur, nachtclub…', type:'Alternatief',
-             q:['["amenity"="restaurant"]','["amenity"="fast_food"]','["amenity"="cafe"]','["amenity"="nightclub"]'] }
+  hopeless:{ label:'Hopeloze alternatieven', sub:'restaurant, frituur, sportcafetaria, nachtclub…', type:'Alternatief',
+             q:['["amenity"="restaurant"]','["amenity"="fast_food"]','["amenity"="cafe"]','["amenity"="nightclub"]','["leisure"="sports_centre"]','["leisure"="stadium"]'] }
 };
 const DEFAULT_ON = { special:true, general:true, pubs:false, hopeless:false };
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
