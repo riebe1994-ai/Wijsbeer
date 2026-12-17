@@ -52,7 +52,8 @@ jobs:
 
       - name: Adressen voor de aanvullingen opzoeken
         run: |
-          straten=$(python3 -c "import json; print(','.join(sorted({p['straat'] for p in json.load(open('aanvullingen.json'))['plaatsen']})))")
+          straten=$(python3 -c "import json; print(','.join(sorted({p['straat'] for p in json.load(open('aanvullingen.json'))['plaatsen'] if p.get('straat')})))")
+          if [ -z "$straten" ]; then : > adr.geojsonseq; exit 0; fi
           osmium tags-filter belgium.osm.pbf "nwr/addr:street=$straten" -o adr.osm.pbf --overwrite
           osmium export adr.osm.pbf -f geojsonseq --geometry-types=point,polygon -o adr.geojsonseq --overwrite
 

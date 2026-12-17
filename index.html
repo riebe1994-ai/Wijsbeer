@@ -65,7 +65,7 @@ button.stat{font:inherit;color:inherit;cursor:pointer}
 .c-note{font-size:11px;color:var(--dim);text-align:center;margin:0 2px}
 .chk.wide{grid-column:1/-1}
 .chip{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;border-radius:99px;padding:2px 8px;border:1px solid currentColor}
-.chip.open{color:var(--ok)} .chip.closed{color:var(--accent)} .chip.unk{color:var(--dim)}
+.chip.open{color:var(--ok)} .chip.closed{color:var(--accent)} .chip.unk{color:var(--dim)} .chip.tmp{color:#e0b84a}
 button:focus-visible,#reveal:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #filters{width:100%;max-width:420px;display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}
 .chk{display:flex;gap:10px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;cursor:pointer}
@@ -295,7 +295,7 @@ function renderSnap(){
       const links=[p.phone?`<a href="tel:${esc(p.phone.replace(/[^+\d]/g,''))}">${esc(p.phone)}</a>`:'', p.web?`<a href="${esc(webUrl(p.web))}" target="_blank" rel="noopener">Website</a>`:''].filter(Boolean).join('');
       return `<article class="card2" ${k===tk?'aria-current="true"':''}>
         <div class="c-top"><a href="${esc(gmaps(p))}" target="_blank" rel="noopener">${esc(p.name||p.type)}</a><span class="c-ds">${fmtDist(x.d)} ${CARD[Math.round(x.b/45)%8]}</span></div>
-        <div class="c-meta"><span class="chip ${x.st}">${STATE_TXT[x.st]}</span><span>${esc(p.type)}</span></div>
+        <div class="c-meta"><span class="chip ${x.st}">${STATE_TXT[x.st]}</span><span>${esc(p.type)}</span>${p.tmp?`<span class="chip tmp">${p.tot?'Tijdelijk t.e.m. '+p.tot.split('-').reverse().slice(0,2).join('/'):'Tijdelijk'}</span>`:''}</div>
         ${addr}${hours}
         <div class="c-act"><button type="button" data-k="${k}">Wijs hierheen</button>${links}</div></article>`;}).join('')
     : `<div class="c-note">Geen zekere open zaak gevonden${S.unk?'':'. Vink "Uren onbekend" aan om te gokken'}.</div>`)
@@ -422,17 +422,19 @@ function loadLocal(){
     .then(()=>act.every(k=>LOCAL[k]));
 }
 function pickLocal(pos){
-  const cos=Math.cos(rad(pos.lat)), cand=[];
+  const cos=Math.cos(rad(pos.lat)), cand=[], now=new Date();
+  const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
   for(const k of Object.keys(GROUPS)){
     if(!S.on[k]||!LOCAL[k]) continue;
     const type=GROUPS[k].type;
     for(const r of LOCAL[k].rows){
+      if(r[7]){ const [van,tot]=r[7].split('/'); if((van&&today<van)||(tot&&today>tot)) continue; }   // tijdelijk: enkel binnen de periode
       const dx=(r[1]-pos.lon)*cos, dy=r[0]-pos.lat, d2=dx*dx+dy*dy;
       if(d2<0.09) cand.push([d2,r,type]);            // ~33 km rond je positie
     }
   }
   cand.sort((a,b)=>a[0]-b[0]);
-  return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',type}));
+  return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',tot:r[7]?r[7].split('/')[1]||'':'',tmp:!!r[7],type}));
 }
 function contactOf(t){
   const street=[t['addr:street']||t['addr:place']||'', t['addr:housenumber']||''].join(' ').trim();

@@ -46,9 +46,11 @@ def meters(a, b):
 
 def add_extras(rows, adr_path, extra_path):
     """Plaatsen uit aanvullingen.json via hun adres op de kaart zetten."""
-    extras = json.load(open(extra_path, encoding='utf-8')).get('plaatsen', [])
+    today = datetime.date.today().isoformat()
+    extras = [e for e in json.load(open(extra_path, encoding='utf-8')).get('plaatsen', []) if not e.get('tot') or e['tot'] >= today]  # verlopen evenementen weg
     want = {}
     for e in extras:
+        if 'lat' in e and 'lon' in e: continue                      # heeft al coördinaten
         want.setdefault((e['straat'].strip().lower(), str(e['nr']).strip().lower()), []).append(e)
     found = {}
     for f in read_seq(adr_path):
@@ -66,13 +68,20 @@ def add_extras(rows, adr_path, extra_path):
     for e in extras:
         g = e.get('groep')
         if g not in rows: print(f'?? aanvulling {e.get("naam")}: onbekende groep {g}', file=sys.stderr); continue
-        if id(e) not in found: print(f'?? aanvulling {e["naam"]}: adres {e["straat"]} {e["nr"]} niet gevonden', file=sys.stderr); continue
-        ll, p = found[id(e)]
+        if 'lat' in e and 'lon' in e:
+            ll, p = (float(e['lat']), float(e['lon'])), {}
+        elif id(e) not in found:
+            print(f'?? aanvulling {e["naam"]}: adres {e.get("straat")} {e.get("nr")} niet gevonden', file=sys.stderr); continue
+        else:
+            ll, p = found[id(e)]
         nm = e['naam'].strip().lower()
         if any(r[2].strip().lower() == nm and meters(ll, r) < 150 for gg in rows.values() for r in gg):
             print(f'-- aanvulling {e["naam"]} staat al in OSM, overgeslagen'); continue
-        addr = f'{e["straat"]} {e["nr"]}, {e.get("postcode", "")} {p.get("addr:city") or e.get("gemeente", "")}'.replace('  ', ' ').strip(' ,')
-        rows[g].append([round(ll[0], 5), round(ll[1], 5), e['naam'][:80], (e.get('uren') or '')[:200], addr[:120], '', ''])
+        addr = f'{e.get("straat", "")} {e.get("nr", "")}, {e.get("postcode", "")} {p.get("addr:city") or e.get("gemeente", "")}'.replace('  ', ' ').strip(' ,')
+        periode = f'{e.get("van", "")}/{e.get("tot", "")}' if (e.get('van') or e.get('tot')) else ''
+        row = [round(ll[0], 5), round(ll[1], 5), e['naam'][:80], (e.get('uren') or '')[:200], addr[:120], '', '']
+        if periode: row.append(periode)                              # 8e veld: geldigheidsperiode
+        rows[g].append(row)
         added += 1
     print(f'aanvullingen toegevoegd: {added} van {len(extras)}')
 
