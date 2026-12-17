@@ -15,7 +15,7 @@ GROUPS = {
     'special':  {'min': 100,  'tags': {'shop': {'alcohol', 'wine', 'beverages'}}},
     'pubs':     {'min': 500,  'tags': {'amenity': {'pub', 'bar', 'biergarten'}}},
     'general':  {'min': 1000, 'tags': {'shop': {'supermarket', 'convenience', 'department_store'}}},
-    'hopeless': {'min': 3000, 'tags': {'amenity': {'restaurant', 'fast_food', 'cafe', 'nightclub'}, 'leisure': {'sports_centre', 'stadium'}}},
+    'hopeless': {'min': 3000, 'tags': {'amenity': {'restaurant', 'fast_food', 'cafe', 'nightclub', 'stripclub', 'brothel'}, 'leisure': {'sports_centre', 'stadium'}}},
 }
 
 def centroid(geom):

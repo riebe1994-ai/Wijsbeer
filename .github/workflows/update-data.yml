@@ -42,7 +42,7 @@ jobs:
         run: |
           osmium tags-filter belgium.osm.pbf \
             nwr/shop=alcohol,wine,beverages,supermarket,convenience,department_store \
-            nwr/amenity=pub,bar,biergarten,restaurant,fast_food,cafe,nightclub \
+            nwr/amenity=pub,bar,biergarten,restaurant,fast_food,cafe,nightclub,stripclub,brothel \
             nwr/leisure=sports_centre,stadium \
             -o poi.osm.pbf --overwrite
           osmium export poi.osm.pbf -f geojsonseq --geometry-types=point,polygon \
