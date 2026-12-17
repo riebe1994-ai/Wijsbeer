@@ -1,4 +1,4 @@
-name: Eenmalig onderzoek (Eeklo sportpark en Caresses)
+name: Eenmalig onderzoek (Eeklo sportpark, Caresses in Lievegem)
 on:
   push:
     paths: ['.github/workflows/onderzoek.yml']
@@ -10,13 +10,35 @@ jobs:
     timeout-minutes: 30
     steps:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-      - run: curl -fsSL --retry 4 -o be.osm.pbf https://download.geofabrik.de/europe/belgium-latest.osm.pbf
+      - name: Belgie downloaden
+        run: |
+          for url in https://download.geofabrik.de/europe/belgium-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/belgium-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/belgium.osm.pbf; do
+            for poging in 1 2 3; do
+              if curl -fL --retry 3 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o be.osm.pbf "$url"; then exit 0; fi
+              echo "Mislukt: $url (poging $poging)"; sleep 30
+            done
+          done
+          echo "Geen enkele downloadbron bereikbaar"; exit 1
       - run: |
           osmium extract -b 3.50,51.15,3.63,51.22 be.osm.pbf -o eeklo.osm.pbf --overwrite
           osmium export eeklo.osm.pbf -f geojsonseq -o eeklo.geojsonseq --overwrite
       - name: Op naam zoeken in heel Belgie
         run: |
           osmium cat be.osm.pbf -f opl | grep -i -E "caress|zwembad.*eeklo|eeklo.*zwembad|sportpark.*eeklo" | cut -c1-700 || true
+      - name: Lievegem - alle horeca en clubs
+        shell: python3 {0}
+        run: |
+          import json, subprocess
+          subprocess.run(['osmium','extract','-b','3.42,51.07,3.65,51.17','be.osm.pbf','-o','lievegem.osm.pbf','--overwrite'],check=True)
+          subprocess.run(['osmium','export','lievegem.osm.pbf','-f','geojsonseq','-o','lievegem.geojsonseq','--overwrite'],check=True)
+          for line in open('lievegem.geojsonseq'):
+              line=line.strip('\x1e\n ')
+              if not line: continue
+              p=json.loads(line)['properties']
+              if p.get('amenity') in ('nightclub','stripclub','bar','pub','swingerclub','brothel') or 'club' in (p.get('name') or '').lower() or p.get('club'):
+                  print('LIEVEGEM', {k:v for k,v in p.items() if k in ('name','amenity','club','leisure','shop','opening_hours','addr:street','addr:city')})
       - shell: python3 {0}
         run: |
           import json, math

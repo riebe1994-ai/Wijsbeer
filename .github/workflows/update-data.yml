@@ -24,7 +24,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y osmium-tool
 
       - name: Belgie downloaden (Geofabrik)
-        run: curl -fL --retry 4 --retry-delay 20 -o belgium.osm.pbf https://download.geofabrik.de/europe/belgium-latest.osm.pbf
+        run: |
+          for url in https://download.geofabrik.de/europe/belgium-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/belgium-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/belgium.osm.pbf; do
+            for poging in 1 2 3; do
+              if curl -fL --retry 3 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o belgium.osm.pbf "$url"; then exit 0; fi
+              echo "Mislukt: $url (poging $poging)"; sleep 30
+            done
+          done
+          echo "Geen enkele downloadbron bereikbaar"; exit 1
 
       - name: Relevante plaatsen eruit halen
         run: |
