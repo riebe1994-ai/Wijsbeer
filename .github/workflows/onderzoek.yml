@@ -1,0 +1,45 @@
+name: Eenmalig onderzoek (alternatieven Eeklo)
+on:
+  push:
+    paths: ['.github/workflows/onderzoek.yml']
+permissions:
+  contents: read
+jobs:
+  zoek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+      - name: Belgie downloaden (Geofabrik)
+        run: |
+          for url in https://download.geofabrik.de/europe/belgium-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/belgium-latest.osm.pbf \
+                     https://download.openstreetmap.fr/extracts/europe/be.osm.pbf; do
+            for poging in 1 2 3; do
+              if curl -fL --retry 3 --retry-all-errors --retry-delay 15 --connect-timeout 30 -o be.osm.pbf "$url"; then exit 0; fi
+              echo "Mislukt: $url (poging $poging)"; sleep 30
+            done
+          done
+          echo "Geen enkele downloadbron bereikbaar"; exit 1
+
+      - run: |
+          osmium extract -b 3.50,51.15,3.63,51.22 be.osm.pbf -o eeklo.osm.pbf --overwrite
+          osmium export eeklo.osm.pbf -f geojsonseq -o eeklo.geojsonseq --overwrite
+      - shell: python3 {0}
+        run: |
+          import json, re
+          names = r"gambrinus|eiktak|extra ?time|eglantier|luxor|kabouter|middenstand|leffe|den berk|rubens|pingu|hubert|express.?eau|backstage|drinxit|foncke|borrel|hoorebeke|jenever|q8|shell|esso|total|lukoil|nacht|night"
+          adr = {('Markt','4'),('Markt','16'),('Markt','12'),('Markt','9'),('Markt','6'),('Markt','2'),('Berkenstraat','1'),('Koningin Astridplein','10'),('Koningin Astridplein','42'),('Koningin Astridplein','48'),('Raverschootstraat','171'),('Leopoldlaan','104'),('Leopoldlaan','56'),('Leopoldlaan','10'),('Brugsesteenweg','23'),('Sint-Laureinsesteenweg','9'),('Oostveldstraat','232'),('Gentsesteenweg','26'),('Stationsstraat','82'),('Stationsstraat','19')}
+          keys=('name','amenity','shop','craft','leisure','tourism','building','opening_hours','addr:street','addr:housenumber','brand','disused:amenity','disused:shop','was:amenity','self_service','automated')
+          nadr=0
+          for line in open('eeklo.geojsonseq'):
+              line=line.strip('\x1e\n ')
+              if not line: continue
+              p=json.loads(line)['properties']
+              nm=p.get('name') or ''
+              tag={k:p[k] for k in keys if k in p}
+              if re.search(names, nm+' '+(p.get('brand') or ''), re.I): print('NAAM ', tag)
+              if p.get('amenity') in ('fuel',) or p.get('craft') in ('distillery','brewery','winery'): print('SOORT', tag)
+              if (p.get('addr:street'),p.get('addr:housenumber')) in adr:
+                  nadr+=1; print('ADRES', tag)
+          print('adrespunten gevonden:', nadr)
