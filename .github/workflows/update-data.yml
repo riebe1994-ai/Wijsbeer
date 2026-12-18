@@ -56,8 +56,14 @@ jobs:
           osmium tags-filter belgium.osm.pbf "nwr/addr:street=$straten" -o adr.osm.pbf --overwrite
           osmium export adr.osm.pbf -f geojsonseq --geometry-types=point,polygon -o adr.geojsonseq --overwrite
 
+      - name: Alle adrespunten (om plaatsen zonder adres aan te vullen)
+        run: |
+          osmium tags-filter belgium.osm.pbf nwr/addr:housenumber nwr/addr:postcode -o alladr.osm.pbf --overwrite
+          osmium export alladr.osm.pbf -f geojsonseq --geometry-types=point,polygon -o alladr.geojsonseq --overwrite
+          ls -lh alladr.geojsonseq
+
       - name: Omzetten naar data/*.json
-        run: python3 scripts/update_data.py poi.geojsonseq adr.geojsonseq aanvullingen.json
+        run: python3 scripts/update_data.py poi.geojsonseq adr.geojsonseq aanvullingen.json alladr.geojsonseq
 
       - name: Wijzigingen opslaan
         run: |

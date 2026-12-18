@@ -5,7 +5,7 @@ Alleen standaardbibliotheek nodig.
 Gebruik:  python3 scripts/update_data.py poi.geojsonseq [adressen.geojsonseq aanvullingen.json]
 Omgeving: MIN_SCALE (0 = geen ondergrens, voor tests), OUT_DIR
 """
-import json, math, os, sys, datetime
+import json, math, os, re, sys, datetime
 
 OUT = os.environ.get('OUT_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data'))
 SCALE = float(os.environ.get('MIN_SCALE', '1'))
@@ -138,7 +138,63 @@ def write_tiles():
     with open(os.path.join(base, 'index.json'), 'w', encoding='utf-8') as fh:
         json.dump({'size': 1 / TILE, 'groups': index}, fh, separators=(',', ':'))
 
-def main(src, adr_path=None, extra_path=None):
+def fill_addresses(rows, path):
+    """Plaatsen zonder (volledig) adres krijgen het dichtstbijzijnde OSM-adrespunt, gemarkeerd met '± '.
+    Zo kan Google Maps 'Lidl' of 'Cafetaria' eenduidig opzoeken in plaats van eender welke vestiging."""
+    C = 1000                                                   # fijn raster: ~110 x 70 m
+    need = {}
+    for g, rr in rows.items():
+        for r in rr:
+            if not r[4] or not re.search(r'\d{4}', r[4]):     # geen adres, of geen postcode
+                need.setdefault((int(r[0] * C), int(r[1] * C)), []).append(r)
+    if not need: return
+    best = {}                                                  # id(rij) -> (afstand, adrestekst)
+    loc = {}                                                   # grof raster (~2 km) -> Counter((postcode, gemeente))
+    n = 0
+    for f in read_seq(path):
+        p = f.get('properties') or {}
+        hn, st = (p.get('addr:housenumber') or '').strip(), (p.get('addr:street') or p.get('addr:place') or '').strip()
+        ll = centroid(f.get('geometry') or {})
+        if not ll: continue
+        n += 1
+        pc, city = (p.get('addr:postcode') or '').strip(), (p.get('addr:city') or '').strip()
+        if pc or city:
+            c = loc.setdefault((int(ll[0] * 50), int(ll[1] * 50)), {}); k = (pc, city); c[k] = c.get(k, 0) + 1
+        if not (hn and st): continue
+        a, b = int(ll[0] * C), int(ll[1] * C)
+        for da in (-1, 0, 1):
+            for db in (-1, 0, 1):
+                for r in need.get((a + da, b + db), ()):
+                    d = meters(ll, r)
+                    if d <= 40 and d < best.get(id(r), (1e9,))[0]:
+                        best[id(r)] = (d, f'{st} {hn}', pc, city)
+    def locality(r, pc='', city=''):
+        if pc and city: return f'{pc} {city}'
+        a, b = int(r[0] * 50), int(r[1] * 50)
+        for ring in range(0, 3):
+            cnt = {}
+            for da in range(-ring, ring + 1):
+                for db in range(-ring, ring + 1):
+                    for k, v in loc.get((a + da, b + db), {}).items():
+                        if k[0] and k[1]: cnt[k] = cnt.get(k, 0) + v
+            if cnt:
+                k = max(cnt, key=cnt.get); return f'{pc or k[0]} {city or k[1]}'
+        return ' '.join(x for x in (pc, city) if x)
+    full = part = 0
+    for rr in need.values():
+        for r in rr:
+            if r[4]:                                           # straat bekend, gemeente ontbreekt
+                lc = locality(r)
+                if lc: r[4] = f'{r[4]}, {lc}'[:120]; part += 1
+            elif id(r) in best:
+                _, street, pc, city = best[id(r)]
+                r[4] = ('± ' + ', '.join(x for x in (street, locality(r, pc, city)) if x))[:120]; full += 1
+            else:
+                lc = locality(r)
+                if lc: r[4] = f'± {lc}'; part += 1
+    print(f'adressen aangevuld: {full} via een adrespunt, {part} enkel met postcode/gemeente ({n} adrespunten gelezen)')
+
+def main(src, adr_path=None, extra_path=None, alladr_path=None):
     rows = {g: [] for g in GROUPS}; seen = set()
     with open(src, encoding='utf-8') as fh:
         for line in fh:
@@ -168,6 +224,7 @@ def main(src, adr_path=None, extra_path=None):
     for g in rows:
         before = len(rows[g]); rows[g] = [r for r in rows[g] if r[2] or r[4]]
         print(f'{g}: {before - len(rows[g])} naamloze plaatsen zonder adres weggelaten')
+    if alladr_path: fill_addresses(rows, alladr_path)
     os.makedirs(OUT, exist_ok=True)
     today = datetime.date.today().isoformat(); failed = []
     for g, d in GROUPS.items():
@@ -192,5 +249,5 @@ def main(src, adr_path=None, extra_path=None):
     if len(failed) == len(GROUPS): sys.exit('Alle groepen mislukt')
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (2, 4): sys.exit(__doc__)
+    if len(sys.argv) not in (2, 4, 5): sys.exit(__doc__)
     main(*sys.argv[1:])
