@@ -1,0 +1,39 @@
+name: Pop-up of zaak melden
+description: Een pop-upbar, evenement of zaak die de Wijsbeer nog niet kent.
+title: "Melding: "
+labels: ["melding"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Na goedkeuring (label **goedgekeurd**) zet een automatische taak de plek in de Wijsbeer. Binnen een kwartier staat ze in de app.
+  - type: input
+    id: naam
+    attributes: { label: Naam, placeholder: "Winterbar aan het stadhuis" }
+    validations: { required: true }
+  - type: dropdown
+    id: groep
+    attributes:
+      label: Soort
+      options: ["Pubs en cafés (ook pop-upbars)", "Drankspeciaalzaak", "Algemene winkel", "Hopeloos alternatief"]
+    validations: { required: true }
+  - type: input
+    id: locatie
+    attributes:
+      label: Locatie
+      description: Plak een Google Maps-link (Delen → Link kopiëren) of coördinaten zoals 51.1843, 3.5674.
+    validations: { required: true }
+  - type: input
+    id: adres
+    attributes: { label: Adres (optioneel), placeholder: "Markt 34, 9900 Eeklo" }
+  - type: input
+    id: van
+    attributes: { label: Van (optioneel, enkel voor tijdelijke zaken), placeholder: "2026-12-18" }
+  - type: input
+    id: tot
+    attributes: { label: Tot en met (optioneel), placeholder: "2026-12-20" }
+  - type: input
+    id: uren
+    attributes:
+      label: Openingsuren (optioneel)
+      description: 'Bijvoorbeeld "Fr 17:00-23:00; Sa-Su 11:00-23:00" (Mo Tu We Th Fr Sa Su).'

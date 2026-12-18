@@ -159,9 +159,10 @@ const GROUPS = {
   general: { label:'Algemene winkels', sub:'Colruyt, Delhaize, Aldi, nachtwinkel…', type:'Winkel',
              q:['["shop"="supermarket"]','["shop"="convenience"]','["shop"="department_store"]'] },
   hopeless:{ label:'Hopeloze alternatieven', sub:'restaurant, frituur, sportcafetaria, nachtclub…', type:'Alternatief',
-             q:['["amenity"="restaurant"]','["amenity"="fast_food"]','["amenity"="cafe"]','["amenity"="nightclub"]','["amenity"="stripclub"]','["amenity"="brothel"]','["leisure"="sports_centre"]','["leisure"="stadium"]'] }
+             q:['["amenity"="restaurant"]','["amenity"="fast_food"]','["amenity"="cafe"]','["amenity"="nightclub"]','["amenity"="stripclub"]','["amenity"="brothel"]','["leisure"="sports_centre"]','["leisure"="stadium"]'] },
+  events:  { label:'Evenementen', sub:'fuiven, feesten, kermissen, markten, concerten (UiTinVlaanderen)', type:'Evenement', q:[] }
 };
-const DEFAULT_ON = { special:true, general:true, pubs:false, hopeless:false };
+const DEFAULT_ON = { special:true, general:true, pubs:false, hopeless:false, events:true };
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://lz4.overpass-api.de/api/interpreter','https://z.overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.openstreetmap.fr/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const RETRY_MS = 10000, TIMEOUT_MS = 20000;
 const $ = id => document.getElementById(id);
@@ -245,7 +246,7 @@ function openStatus(tag, now=new Date()){
 
 /* ---------- UI ---------- */
 const filt=$('filters');
-filt.innerHTML=Object.entries(GROUPS).map(([k,g])=>`<label class="chk"><input type="checkbox" id="g-${k}" ${S.on[k]?'checked':''}><span><b>${g.label}</b><small>${g.sub}</small></span></label>`).join('')
+filt.innerHTML=Object.entries(GROUPS).map(([k,g])=>`<label class="chk" id="lab-${k}" ${g.q.length?'':'hidden'}><input type="checkbox" id="g-${k}" ${S.on[k]?'checked':''}><span><b>${g.label}</b><small>${g.sub}</small></span></label>`).join('')
   +`<label class="chk wide"><input type="checkbox" id="u-unk" ${S.unk?'checked':''}><span><b>Uren onbekend</b><small>Ook zaken tonen waarvan niet bekend is of ze open zijn. Dan gok je.</small></span></label>`;
 filt.addEventListener('change',e=>{
   if(e.target.id==='u-unk'){ S.unk=e.target.checked; try{localStorage.setItem('dk-unk',S.unk?'1':'0')}catch(err){} S.pick=null; snapshot(); update(); return; }
@@ -297,7 +298,19 @@ function target(r){ return r.find(x=>keyOf(x.p)===S.pick && isActive(x)) || r.fi
 const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const STATE_TXT={open:'Open',closed:'Gesloten',unk:'Uren onbekend'};
 const CARD=['N','NO','O','ZO','Z','ZW','W','NW'];
-const gmaps = p => 'https://www.google.com/maps/search/'+encodeURIComponent([p.name||p.type,p.addr].filter(Boolean).join(', '))+'/@'+p.lat.toFixed(6)+','+p.lon.toFixed(6)+',18z';
+const cap = s => s ? s[0].toUpperCase()+s.slice(1) : s;
+/* "2026 Dec 19 11:00-23:00" (evenementen) leesbaar maken: "za 19/12 11:00–23:00" */
+const MON3=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], DAG=['zo','ma','di','wo','do','vr','za'];
+const prettyHours = h => (h||'').replace(/(\d{4}) (\w{3}) (\d{2}) (\d{2}:\d{2})-(\d{2}:\d{2})/g,(m,y,mo,d,a,b)=>{
+  const i=MON3.indexOf(mo); if(i<0) return m; const dt=new Date(+y,i,+d); return DAG[dt.getDay()]+' '+(+d)+'/'+(i+1)+' '+a+'–'+b; });
+const kindOf = p => p.kind || p.type;
+const titleOf = p => p.name || cap(kindOf(p))+' zonder naam';
+/* Google Maps: met naam én adres zoekt Google de zaak zelf op (met uren, foto's en reviews);
+   anders zetten we een speld op de exacte plek, zodat je tenminste ziet wélk pand het is. */
+const gmaps = p => (p.name && p.addr)
+  ? 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+', '+p.addr)
+  : p.name ? 'https://www.google.com/maps/search/'+encodeURIComponent(p.name)+'/@'+p.lat.toFixed(6)+','+p.lon.toFixed(6)+',19z'
+  : 'https://www.google.com/maps/search/?api=1&query='+p.lat.toFixed(6)+','+p.lon.toFixed(6);
 const webUrl = w => /^https?:\/\//i.test(w) ? w : 'https://'+w;
 
 /* Lijst: een momentopname. Ververst bij het openen, bij andere vinkjes en met de knop Update. */
@@ -317,11 +330,12 @@ function renderSnap(){
   + (sn.items.length ? sn.items.map(x=>{
       const p=x.p, k=keyOf(p);
       const addr=p.addr?`<div class="c-addr">${esc(p.addr)}</div>`:'<div class="c-addr none">Adres niet beschikbaar</div>';
-      const hours=p.hours?`<div class="c-hours">${esc(p.hours.length>110?p.hours.slice(0,110)+'…':p.hours)}</div>`:'<div class="c-hours">Openingsuren niet beschikbaar</div>';
-      const links=[p.phone?`<a href="tel:${esc(p.phone.replace(/[^+\d]/g,''))}">${esc(p.phone)}</a>`:'', p.web?`<a href="${esc(webUrl(p.web))}" target="_blank" rel="noopener">Website</a>`:''].filter(Boolean).join('');
+      const hx=prettyHours(p.hours);
+      const hours=hx?`<div class="c-hours">${esc(hx.length>110?hx.slice(0,110)+'…':hx)}</div>`:'<div class="c-hours">Openingsuren niet beschikbaar</div>';
+      const links=[p.phone?`<a href="tel:${esc(p.phone.replace(/[^+\d]/g,''))}">${esc(p.phone)}</a>`:'', p.web?`<a href="${esc(webUrl(p.web))}" target="_blank" rel="noopener">${/uitinvlaanderen/.test(p.web)?'Meer info':'Website'}</a>`:''].filter(Boolean).join('');
       return `<article class="card2" ${k===tk?'aria-current="true"':''}>
-        <div class="c-top"><a href="${esc(gmaps(p))}" target="_blank" rel="noopener">${esc(p.name||p.type)}</a><span class="c-ds">${fmtDist(x.d)} ${CARD[Math.round(x.b/45)%8]}</span></div>
-        <div class="c-meta"><span class="chip ${x.st}">${STATE_TXT[x.st]}</span><span>${esc(p.type)}</span>${p.tmp?`<span class="chip tmp">${p.tot?'Tijdelijk t.e.m. '+p.tot.split('-').reverse().slice(0,2).join('/'):'Tijdelijk'}</span>`:''}</div>
+        <div class="c-top"><a href="${esc(gmaps(p))}" target="_blank" rel="noopener">${esc(titleOf(p))}</a><span class="c-ds">${fmtDist(x.d)} ${CARD[Math.round(x.b/45)%8]}</span></div>
+        <div class="c-meta"><span class="chip ${x.st}">${STATE_TXT[x.st]}</span><span>${esc(cap(kindOf(p)))}</span>${p.tmp?`<span class="chip tmp">${p.tot?'Tijdelijk t.e.m. '+p.tot.split('-').reverse().slice(0,2).join('/'):'Tijdelijk'}</span>`:''}</div>
         ${addr}${hours}
         <div class="c-act"><button type="button" data-k="${k}">Wijs hierheen</button>${links}</div></article>`;}).join('')
     : `<div class="c-note">Geen zekere open zaak gevonden${S.unk?'':'. Vink "Uren onbekend" aan om te gokken'}.</div>`)
@@ -351,7 +365,7 @@ function update(){
   const al = S.heading!=null && Math.abs(((S.targetRot+540)%360)-180)<10;   // je kijkt de goede kant op
   if(al && !S.aligned && navigator.vibrate) try{ navigator.vibrate(35); }catch(e){}
   S.aligned=al; $('needle').classList.toggle('aligned',al);
-  $('place').textContent = t.p.name || t.p.type;
+  $('place').textContent = titleOf(t.p);
   $('br').textContent = Math.round(b)+'°';
   $('hd').textContent = S.heading==null ? '—' : Math.round(S.heading)+'°';
   $('dist').textContent = S.revealed ? fmtDist(t.d) : '•••';
@@ -461,7 +475,9 @@ let tileIndex=null;                                    // promise van data/tiles
 const tileLoads={};                                    // 'groep/a_b' -> promise van rijen
 function loadIndex(){
   return tileIndex || (tileIndex=fetch('data/tiles/index.json').then(r=>{ if(!r.ok) throw new Error('geen index'); return r.json(); })
-    .then(j=>{ for(const [g,v] of Object.entries(j.groups||{})) LOCAL[g]={updated:v.updated, tiles:new Set(v.tiles)}; return true; })
+    .then(j=>{ for(const [g,v] of Object.entries(j.groups||{})) LOCAL[g]={updated:v.updated, tiles:new Set(v.tiles)};
+      for(const [k,g] of Object.entries(GROUPS)) if(!g.q.length && LOCAL[k]) $('lab-'+k).hidden=false;   // evenementen enkel tonen als er gegevens zijn
+      return true; })
     .catch(()=>{ tileIndex=null; return false; }));
 }
 function loadTile(g,k){
@@ -471,8 +487,8 @@ function loadTile(g,k){
 }
 async function pickLocal(pos){
   if(!await loadIndex()) return null;
-  const act=Object.keys(GROUPS).filter(k=>S.on[k]);
-  if(!act.every(k=>LOCAL[k])) return null;
+  const act=Object.keys(GROUPS).filter(k=>S.on[k] && (LOCAL[k] || GROUPS[k].q.length));
+  if(!act.length || !act.every(k=>LOCAL[k])) return null;
   const cos=Math.cos(rad(pos.lat)), now=new Date();
   const today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
   for(const R of [0.12,0.3]){                          // eerst ~13 km, te weinig gevonden? dan ~33 km
@@ -492,9 +508,12 @@ async function pickLocal(pos){
     }
     if(cand.length<60 && R<0.3) continue;
     cand.sort((a,b)=>a[0]-b[0]);
-    return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',tot:r[7]?r[7].split('/')[1]||'':'',tmp:!!r[7],type}));
+    return cand.slice(0,300).map(([,r,type])=>({lat:r[0],lon:r[1],name:r[2],hours:r[3],addr:r[4]||'',phone:r[5]||'',web:r[6]||'',tot:r[7]?r[7].split('/')[1]||'':'',tmp:!!r[7],kind:r[8]||'',type}));
   }
 }
+const KIND={alcohol:'drankwinkel',wine:'wijnhandel',beverages:'drankenhandel',supermarket:'supermarkt',convenience:'buurt- of nachtwinkel',department_store:'warenhuis',pub:'café',bar:'bar',biergarten:'biertuin',restaurant:'restaurant',fast_food:'snackbar',cafe:'koffiehuis of tearoom',nightclub:'nachtclub',stripclub:'stripclub',brothel:'club',sports_centre:'sportcentrum',stadium:'stadion'};
+function kindTag(t){ const v=KIND[t.shop]?t.shop:KIND[t.amenity]?t.amenity:t.leisure; const c=(t.cuisine||'').toLowerCase();
+  return (v==='fast_food' && /frit|fries|chips/.test(c)) ? 'frituur' : (KIND[v]||''); }
 function contactOf(t){
   const street=[t['addr:street']||t['addr:place']||'', t['addr:housenumber']||''].join(' ').trim();
   const town=[t['addr:postcode']||'', t['addr:city']||''].join(' ').trim();
@@ -503,14 +522,16 @@ function contactOf(t){
 const MONTHS=['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec'];
 function srcText(){
   if(S.local){
-    const d=Object.keys(GROUPS).filter(k=>S.on[k]).map(k=>LOCAL[k].updated).sort()[0]||'';
+    const d=Object.keys(GROUPS).filter(k=>S.on[k]&&LOCAL[k]&&GROUPS[k].q.length).map(k=>LOCAL[k].updated).sort()[0]||'';
     const [y,m,dd]=d.split('-').map(Number);
     return 'Opgeslagen gegevens, bijgewerkt '+(dd?dd+' '+MONTHS[m-1]+' '+y:'onbekend')+'. ';
   }
   return S.places.length ? 'Live opgehaald. ' : '';
 }
 function renderSrc(){
-  $('src').innerHTML=srcText()+'Kaartgegevens © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-bijdragers</a>. Openingsuren via <a href="https://github.com/opening-hours/opening_hours.js" target="_blank" rel="noopener">opening_hours.js</a> (LGPL).';
+  $('src').innerHTML=srcText()+'Kaartgegevens © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-bijdragers</a>. Openingsuren via <a href="https://github.com/opening-hours/opening_hours.js" target="_blank" rel="noopener">opening_hours.js</a> (LGPL).'
+    +(S.on.events&&LOCAL.events?' Evenementen: <a href="https://www.uitinvlaanderen.be" target="_blank" rel="noopener">UiTinVlaanderen</a> (UiTdatabank, publiq), bijgewerkt '+LOCAL.events.updated.split('-').reverse().join('/')+'.':'')
+    +' <a href="https://github.com/riebe1994-ai/Wijsbeer/issues/new?template=popup.yml" target="_blank" rel="noopener">Pop-up of zaak melden</a>';
 }
 async function tryLocal(){
   if(!S.pos) return false;
@@ -527,7 +548,8 @@ async function refreshPlaces(){
   S.local=false;
   if(S.fetching||Date.now()<S.nextTry) return;
   S.fetching=true; S.err=''; const key=activeKey(), here={...S.pos}; update();
-  const act=Object.entries(GROUPS).filter(([k])=>S.on[k]);
+  const act=Object.entries(GROUPS).filter(([k,g])=>S.on[k] && g.q.length);
+  if(!act.length){ S.fetching=false; S.places=[]; update(); return; }
   const typeOf = tags => { for(const [k,g] of act){ for(const f of g.q){ const m=f.match(/\["(\w+)"="(\w+)"\]/); if(tags[m[1]]===m[2]) return g.type; } } return ''; };
   try{
     for(const radius of [1500,4000,12000,30000]){
@@ -535,7 +557,7 @@ async function refreshPlaces(){
       const body=act.flatMap(([,g])=>g.q).map(f=>`nwr${f}(around:${radius},${here.lat},${here.lon});`).join('');
       const data=await overpass(`[out:json][timeout:25];(${body});out center tags;`);
       if(key!==activeKey()) return;
-      const list=(data.elements||[]).map(e=>({lat:e.lat??e.center?.lat, lon:e.lon??e.center?.lon, name:e.tags?.name||e.tags?.brand||'', hours:e.tags?.opening_hours||'', ...contactOf(e.tags||{}), type:typeOf(e.tags||{})})).filter(p=>p.lat!=null);
+      const list=(data.elements||[]).map(e=>({lat:e.lat??e.center?.lat, lon:e.lon??e.center?.lon, name:e.tags?.name||e.tags?.brand||'', hours:e.tags?.opening_hours||'', ...contactOf(e.tags||{}), type:typeOf(e.tags||{}), kind:kindTag(e.tags||{})})).filter(p=>p.lat!=null && (p.name||p.addr));
       S.fetchedAt=here;
       if(list.length){ S.places=list; break; }
       S.places=[];

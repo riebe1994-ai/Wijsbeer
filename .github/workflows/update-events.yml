@@ -1,0 +1,49 @@
+name: Evenementen bijwerken
+
+on:
+  schedule:
+    - cron: '41 4 * * *'      # elke dag, 04:41 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/update_events.py', '.github/workflows/update-events.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data           # samen met "Gegevens bijwerken": nooit twee tegelijk aan data/
+  cancel-in-progress: false
+
+jobs:
+  events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+
+      - name: Evenementen ophalen uit de UiTdatabank
+        env:
+          UIT_CLIENT_ID: ${{ secrets.UIT_CLIENT_ID }}
+          UIT_BASE: ${{ vars.UIT_BASE }}
+        run: |
+          if [ -z "$UIT_CLIENT_ID" ]; then
+            echo "::notice::Nog geen UiTdatabank-sleutel (secret UIT_CLIENT_ID): evenementen overgeslagen."
+            exit 0
+          fi
+          [ -n "$UIT_BASE" ] || unset UIT_BASE
+          python3 scripts/update_events.py
+
+      - name: Wijzigingen opslaan
+        run: |
+          git config user.name  "wijsbeer-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Geen wijzigingen."
+          else
+            git commit -m "Evenementen bijgewerkt ($(date -u +%F))"
+            git pull --rebase -X theirs origin main
+            git push
+          fi

@@ -32,6 +32,31 @@ def classify(tags):
             if tags.get(k) in vals: return g
     return None
 
+KIND = {'alcohol': 'drankwinkel', 'wine': 'wijnhandel', 'beverages': 'drankenhandel', 'supermarket': 'supermarkt',
+        'convenience': 'buurt- of nachtwinkel', 'department_store': 'warenhuis', 'pub': 'café', 'bar': 'bar',
+        'biergarten': 'biertuin', 'restaurant': 'restaurant', 'fast_food': 'snackbar', 'cafe': 'koffiehuis of tearoom',
+        'nightclub': 'nachtclub', 'stripclub': 'stripclub', 'brothel': 'club', 'sports_centre': 'sportcentrum',
+        'stadium': 'stadion'}
+
+SPORT = {'swimming': 'zwembad', 'soccer': 'voetbal', 'tennis': 'tennis', 'fitness': 'fitness', 'multi': 'meerdere sporten',
+         'basketball': 'basketbal', 'volleyball': 'volleybal', 'billiards': 'biljart', 'bowling': '10-pin bowling',
+         '10pin': 'bowling', 'padel': 'padel', 'squash': 'squash', 'equestrian': 'paardrijden', 'ice_skating': 'schaatsen',
+         'climbing': 'klimmen', 'badminton': 'badminton', 'table_tennis': 'tafeltennis', 'futsal': 'zaalvoetbal',
+         'handball': 'handbal', 'hockey': 'hockey', 'darts': 'darts', 'shooting': 'schieten', 'cycling': 'wielrennen',
+         'athletics': 'atletiek', 'archery': 'boogschieten', 'golf': 'golf'}
+
+def kind_of(p):
+    """Preciezere soort voor de app, bv. 'frituur' of 'sportcentrum' in plaats van enkel de groep."""
+    v = p.get('shop') if p.get('shop') in KIND else p.get('amenity') if p.get('amenity') in KIND else p.get('leisure')
+    k = KIND.get(v, '')
+    cuis = (p.get('cuisine') or '').lower()
+    if v == 'fast_food' and ('friture' in cuis or 'frituur' in cuis or 'fries' in cuis or 'chips' in cuis): k = 'frituur'
+    if v == 'convenience' and (p.get('opening_hours') or '').startswith(('24/7', 'Mo-Su 1', 'Mo-Su 2')): k = 'nachtwinkel'
+    if v in ('sports_centre', 'stadium') and p.get('sport'):
+        sp = p['sport'].split(';')[0]
+        k = f"{k} ({SPORT.get(sp, sp.replace('_', ' '))})"
+    return k
+
 def read_seq(path):
     with open(path, encoding='utf-8') as fh:
         for line in fh:
@@ -77,10 +102,14 @@ def add_extras(rows, adr_path, extra_path):
         nm = e['naam'].strip().lower()
         if any(r[2].strip().lower() == nm and meters(ll, r) < 150 for gg in rows.values() for r in gg):
             print(f'-- aanvulling {e["naam"]} staat al in OSM, overgeslagen'); continue
-        addr = f'{e.get("straat", "")} {e.get("nr", "")}, {e.get("postcode", "")} {p.get("addr:city") or e.get("gemeente", "")}'.replace('  ', ' ').strip(' ,')
+        addr = e.get('adres') or f'{e.get("straat", "")} {e.get("nr", "")}, {e.get("postcode", "")} {p.get("addr:city") or e.get("gemeente", "")}'.replace('  ', ' ').strip(' ,')
         periode = f'{e.get("van", "")}/{e.get("tot", "")}' if (e.get('van') or e.get('tot')) else ''
         row = [round(ll[0], 5), round(ll[1], 5), e['naam'][:80], (e.get('uren') or '')[:200], addr[:120], '', '']
         if periode: row.append(periode)                              # 8e veld: geldigheidsperiode
+        while len(row) < 8: row.append('')
+        row.append((e.get('soort') or '')[:40])                      # 9e veld: soort
+        for gg in rows:                                              # naamloos OSM-punt op dezelfde plek = dezelfde zaak
+            rows[gg] = [r for r in rows[gg] if r[2] or meters(ll, r) >= 30]
         rows[g].append(row)
         added += 1
     print(f'aanvullingen toegevoegd: {added} van {len(extras)}')
@@ -91,7 +120,7 @@ def write_tiles():
     """Knipt elk groepsbestand in tegels: data/tiles/<groep>/<a>_<b>.json met a = floor(lat*5), b = floor(lon*5).
     Zo downloadt de app enkele tientallen kB in plaats van het hele land."""
     base = os.path.join(OUT, 'tiles'); index = {}
-    for g in GROUPS:
+    for g in list(GROUPS) + ['events']:                           # events.json komt uit update_events.py
         path = os.path.join(OUT, f'{g}.json')
         if not os.path.exists(path): continue
         j = json.load(open(path, encoding='utf-8')); tiles = {}
@@ -132,9 +161,13 @@ def main(src, adr_path=None, extra_path=None):
             addr = ', '.join(x for x in [street, town] if x)[:120]
             phone = (p.get('phone') or p.get('contact:phone') or '').strip()[:30]
             web = (p.get('website') or p.get('contact:website') or '').strip()[:120]
-            rows[g].append([round(ll[0], 5), round(ll[1], 5), name, hours, addr, phone, web])
+            rows[g].append([round(ll[0], 5), round(ll[1], 5), name, hours, addr, phone, web, '', kind_of(p)])
     if adr_path and extra_path:
         add_extras(rows, adr_path, extra_path)
+    # Naamloze plaatsen: zonder adres zeggen ze niets ("Café", maar welk?), dus weg.
+    for g in rows:
+        before = len(rows[g]); rows[g] = [r for r in rows[g] if r[2] or r[4]]
+        print(f'{g}: {before - len(rows[g])} naamloze plaatsen zonder adres weggelaten')
     os.makedirs(OUT, exist_ok=True)
     today = datetime.date.today().isoformat(); failed = []
     for g, d in GROUPS.items():
@@ -147,7 +180,7 @@ def main(src, adr_path=None, extra_path=None):
             except Exception: pass
         updated = old['updated'] if old and old.get('rows') == r else today
         with open(path, 'w', encoding='utf-8') as fh:
-            json.dump({'updated': updated, 'fields': ['lat', 'lon', 'name', 'hours', 'addr', 'phone', 'web'], 'rows': r}, fh, ensure_ascii=False, separators=(',', ':'))
+            json.dump({'updated': updated, 'fields': ['lat', 'lon', 'name', 'hours', 'addr', 'phone', 'web', 'period', 'kind'], 'rows': r}, fh, ensure_ascii=False, separators=(',', ':'))
         print(f'{g}: {len(r)} plaatsen')
     write_tiles()
     meta = {}

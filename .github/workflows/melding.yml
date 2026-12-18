@@ -1,0 +1,50 @@
+name: Melding toevoegen
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: melding
+  cancel-in-progress: false
+
+jobs:
+  add:
+    # enkel als de eigenaar van de repo het label "goedgekeurd" zet
+    if: github.event.label.name == 'goedgekeurd' && github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Melding omzetten naar aanvullingen.json
+        env:
+          BODY: ${{ github.event.issue.body }}
+          NUMMER: ${{ github.event.issue.number }}
+        run: python3 scripts/add_melding.py > resultaat.txt
+      - name: Opslaan, gegevens bijwerken en melding sluiten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMMER: ${{ github.event.issue.number }}
+        run: |
+          git config user.name  "wijsbeer-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add aanvullingen.json
+          git commit -m "Melding #$NUMMER toegevoegd"
+          git pull --rebase origin main
+          git push
+          gh workflow run update-data.yml --ref main
+          gh issue comment "$NUMMER" --body-file resultaat.txt
+          gh issue close "$NUMMER"
+      - name: Uitleg geven als het niet lukte
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMMER: ${{ github.event.issue.number }}
+        run: |
+          if [ -s resultaat.txt ]; then gh issue comment "$NUMMER" --body-file resultaat.txt; fi
+          gh issue edit "$NUMMER" --remove-label goedgekeurd || true
