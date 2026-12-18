@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
 
 concurrency:
   group: update-data      # nooit twee runs tegelijk
@@ -72,8 +71,3 @@ jobs:
             git pull --rebase -X theirs origin main   # bij een botsing in data/ wint de nieuwste download
             git push
           fi
-
-      - name: Site opnieuw bouwen
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
