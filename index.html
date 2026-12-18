@@ -544,6 +544,7 @@ function renderSrc(){
 }
 async function tryLocal(){
   if(!S.pos) return false;
+  await loadIndex();                                  // kan de vinkjes nog bijsturen (ensureSome), dus eerst
   const key=activeKey();
   const here={...S.pos}, pl=await pickLocal(here);
   if(key!==activeKey()) return true;                  // vinkjes ondertussen gewijzigd: nieuwe ronde loopt al
