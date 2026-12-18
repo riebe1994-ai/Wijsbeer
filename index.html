@@ -251,7 +251,7 @@ filt.innerHTML=Object.entries(GROUPS).map(([k,g])=>`<label class="chk" id="lab-$
 filt.addEventListener('change',e=>{
   if(e.target.id==='u-unk'){ S.unk=e.target.checked; try{localStorage.setItem('dk-unk',S.unk?'1':'0')}catch(err){} S.pick=null; snapshot(); update(); return; }
   const k=e.target.id.replace('g-',''); S.on[k]=e.target.checked;
-  if(!Object.values(S.on).some(Boolean)){ S.on[k]=true; e.target.checked=true; }   // minstens één
+  if(!usable().length){ S.on[k]=true; e.target.checked=true; }   // minstens één zichtbaar vinkje
   try{localStorage.setItem('dk-groups',JSON.stringify(S.on))}catch(err){}
   S.places=[]; S.fetchedAt=null; S.nextTry=0; S.err=''; S.revealed=false; S.pick=null; S.snap=null; S.snapDirty=true; refreshPlaces(); update();
 });
@@ -293,6 +293,12 @@ function ranked(){
   if(!S.pos) return [];
   return S.places.map(p=>({p,d:distance(S.pos,p),st:statusOf(p)})).sort((a,b)=>a.d-b.d);
 }
+/* groepen die echt iets kunnen opleveren: met live-zoekopdracht of met opgeslagen gegevens (evenementen) */
+const usable = () => Object.keys(GROUPS).filter(k=>S.on[k] && (GROUPS[k].q.length || LOCAL[k]));
+function ensureSome(){
+  if(usable().length) return;
+  for(const k in DEFAULT_ON) if(GROUPS[k].q.length && DEFAULT_ON[k]){ S.on[k]=true; const el=$('g-'+k); if(el) el.checked=true; }
+}
 const isActive = x => x.st==='open' || (S.unk && x.st==='unk');
 function target(r){ return r.find(x=>keyOf(x.p)===S.pick && isActive(x)) || r.find(isActive) || null; }
 const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -306,11 +312,11 @@ const prettyHours = h => (h||'').replace(/(\d{4}) (\w{3}) (\d{2}) (\d{2}:\d{2})-
 const kindOf = p => p.kind || p.type;
 const titleOf = p => p.name || cap(kindOf(p))+' zonder naam';
 /* Google Maps: met naam én adres zoekt Google de zaak zelf op (met uren, foto's en reviews);
-   anders zetten we een speld op de exacte plek, zodat je tenminste ziet wélk pand het is. */
+   kennen we enkel de gemeente (of geen naam), dan een speld op de exacte plek: zo is het altijd die ene zaak. */
 const cleanAddr = a => (a||'').replace(/^±\s*/,'');
-const gmaps = p => (p.name && p.addr)
+const vagueAddr = a => /^±\s*\d{4}\b/.test(a||'');      // enkel postcode en gemeente: een keten is dan niet eenduidig
+const gmaps = p => (p.name && p.addr && !vagueAddr(p.addr))
   ? 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.name+', '+cleanAddr(p.addr))
-  : p.name ? 'https://www.google.com/maps/search/'+encodeURIComponent(p.name)+'/@'+p.lat.toFixed(6)+','+p.lon.toFixed(6)+',19z'
   : 'https://www.google.com/maps/search/?api=1&query='+p.lat.toFixed(6)+','+p.lon.toFixed(6);
 const webUrl = w => /^https?:\/\//i.test(w) ? w : 'https://'+w;
 
@@ -480,7 +486,7 @@ function loadIndex(){
   return tileIndex || (tileIndex=fetch('data/tiles/index.json').then(r=>{ if(!r.ok) throw new Error('geen index'); return r.json(); })
     .then(j=>{ for(const [g,v] of Object.entries(j.groups||{})) LOCAL[g]={updated:v.updated, tiles:new Set(v.tiles)};
       for(const [k,g] of Object.entries(GROUPS)) if(!g.q.length && LOCAL[k]) $('lab-'+k).hidden=false;   // evenementen enkel tonen als er gegevens zijn
-      return true; })
+      ensureSome(); return true; })
     .catch(()=>{ tileIndex=null; return false; }));
 }
 function loadTile(g,k){

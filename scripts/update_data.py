@@ -163,10 +163,10 @@ def fill_addresses(rows, path):
         if not (hn and st): continue
         a, b = int(ll[0] * C), int(ll[1] * C)
         for da in (-1, 0, 1):
-            for db in (-1, 0, 1):
+            for db in (-2, -1, 0, 1, 2):                         # 100 m in elke richting
                 for r in need.get((a + da, b + db), ()):
                     d = meters(ll, r)
-                    if d <= 40 and d < best.get(id(r), (1e9,))[0]:
+                    if d <= 100 and d < best.get(id(r), (1e9,))[0]:
                         best[id(r)] = (d, f'{st} {hn}', pc, city)
     def locality(r, pc='', city=''):
         if pc and city: return f'{pc} {city}'
