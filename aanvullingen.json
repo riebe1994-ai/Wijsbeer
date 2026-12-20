@@ -146,6 +146,16 @@
    "tot": "2026-12-20",
    "uren": "Fr 17:00-23:00; Sa-Su 11:00-23:00",
    "bron": "eeklo.be/kerst-in-eeklo"
+  },
+  {
+   "naam": "Bar Scouts Eeklo",
+   "groep": "pubs",
+   "soort": "scoutsbar",
+   "lat": 51.18145,
+   "lon": 3.5547,
+   "adres": "Tieltsesteenweg 105B, 9900 Eeklo",
+   "uren": "Sa 18:00-24:00",
+   "bron": "Riebe: elke zaterdag open"
   }
  ]
 }
