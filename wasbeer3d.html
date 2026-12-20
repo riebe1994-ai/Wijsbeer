@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>De Wijsbeer in 3D</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#141821; --line:#262c3a; --text:#e8eaf0; --dim:#8a93a6;
+    --accent:#e5484d;
+    --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden}
+  canvas{display:block;touch-action:none;cursor:grab}
+  canvas:active{cursor:grabbing}
+  header{position:fixed;top:0;left:0;right:0;padding:14px 16px;display:flex;align-items:center;gap:12px;pointer-events:none}
+  header a{pointer-events:auto;color:var(--dim);text-decoration:none;font-size:15px;border:1px solid var(--line);background:var(--panel);padding:6px 12px;border-radius:999px}
+  header h1{margin:0;font-size:18px;font-weight:700}
+  .hint{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:var(--dim);font-size:13px;pointer-events:none}
+  .bubble{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:8px 14px;border-radius:14px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+  .bubble.show{opacity:1}
+</style>
+</head>
+<body>
+<header><a href="./">← Terug</a><h1>De Wijsbeer</h1></header>
+<div class="bubble" id="bubble"></div>
+<div class="hint">Sleep om te draaien · tik op de Wijsbeer</div>
+<script type="module">
+import * as THREE from './lib/three.module.min.js';
+
+// ---------- basis ----------
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0d12);
+scene.fog = new THREE.Fog(0x0b0d12, 9, 18);
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth/innerHeight, 0.1, 50);
+function fitCamera(){
+  camera.aspect = innerWidth/innerHeight;
+  // smalle schermen: verder weg zodat hij helemaal in beeld past
+  const dist = camera.aspect < 0.8 ? 7.6 * Math.min(1.3, 0.8 / camera.aspect) : 7.6;
+  camera.position.set(0, 1.55, dist);
+  camera.lookAt(0, 1.35, 0);
+  camera.updateProjectionMatrix();
+}
+fitCamera();
+
+scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x2a2018, 0.9));
+const key = new THREE.DirectionalLight(0xfff1dd, 2.2);
+key.position.set(3, 6, 4);
+key.castShadow = true;
+key.shadow.mapSize.set(1024,1024);
+key.shadow.camera.left = -3; key.shadow.camera.right = 3;
+key.shadow.camera.top = 4; key.shadow.camera.bottom = -1;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xe5484d, .7);
+rim.position.set(-4, 3, -3);
+scene.add(rim);
+
+// vloer
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3, 64),
+  new THREE.MeshStandardMaterial({color:0x141821, roughness:1}));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true;
+scene.add(floor);
+
+// ---------- materialen ----------
+const M = (color, opts={}) => new THREE.MeshStandardMaterial({color, roughness:.85, ...opts});
+const fur      = M(0x8a7a66);
+const furDark  = M(0x4a4038);
+const furLight = M(0xe6ddcf);
+const mask     = M(0x1b1a1c);
+const black    = M(0x0c0c0e, {roughness:.4});
+const eyeWhite = M(0xf4f1ea, {roughness:.3});
+const shirt    = M(0xf2f0ea, {roughness:.95});
+const camoA    = M(0x7f8278), camoB = M(0x4f5449), camoC = M(0x9fa093);
+const cigarMat = M(0x7a4a2a);
+const ember    = new THREE.MeshStandardMaterial({color:0xff6a2a, emissive:0xff4a10, emissiveIntensity:2});
+const glass    = new THREE.MeshPhysicalMaterial({color:0xc7d4c0, roughness:.1, transmission:.6, transparent:true, opacity:.75, thickness:.2});
+const label    = M(0xefe6d2);
+const cap      = M(0x2a1e18);
+
+function mesh(geo, mat, parent, pos=[0,0,0], scale=[1,1,1], rot=[0,0,0]){
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...pos); m.scale.set(...scale); m.rotation.set(...rot);
+  m.castShadow = true; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+const sphere = (r=1, w=32, h=24) => new THREE.SphereGeometry(r, w, h);
+
+// ---------- de Wijsbeer ----------
+const bear = new THREE.Group();
+scene.add(bear);
+
+// benen (camobroek) + voeten
+function leg(x){
+  const g = new THREE.Group(); g.position.set(x, 0.95, 0); bear.add(g);
+  const pant = mesh(new THREE.CylinderGeometry(.24,.2,.9,20), camoA, g, [0,-.35,0]);
+  // camovlekken
+  const spots = [[camoB,.1,.1,.2],[camoC,-.12,-.2,.18],[camoB,-.05,-.45,-.2],[camoC,.08,-.6,.1]];
+  for(const [m,a,y,z] of spots){ const r=.215+y*.04; const ang=Math.atan2(z<0?-1:1, a*4); mesh(sphere(.1,12,8), m, g, [Math.cos(ang)*r, y, Math.sin(ang)*r], [1.3,.9,.25], [0,-ang+Math.PI/2,0]); }
+  mesh(sphere(.17), furDark, g, [0,-.86,.08], [1,.6,1.5]);
+  return g;
+}
+const legL = leg(-.27), legR = leg(.27);
+
+// romp (T-shirt)
+const torso = new THREE.Group(); torso.position.y = 1.55; bear.add(torso);
+mesh(new THREE.CapsuleGeometry(.52,.55,8,24), shirt, torso, [0,0,0], [1,1,.8]);
+mesh(new THREE.CylinderGeometry(.5,.47,.18,24), camoA, torso, [0,-.5,0], [1,1,.8]); // broeksband
+// borstzakje met klein label
+mesh(new THREE.BoxGeometry(.2,.16,.02), M(0xe0ddd5), torso, [.22,.22,.42]);
+mesh(new THREE.BoxGeometry(.1,.04,.01), M(0x33405a), torso, [.22,.25,.435]);
+
+// armen
+function arm(side){
+  const g = new THREE.Group(); g.position.set(side*.55, .28, 0); torso.add(g);
+  mesh(sphere(.2), shirt, g, [0,0,0]);                                 // mouw
+  const lower = new THREE.Group(); g.add(lower);
+  mesh(new THREE.CapsuleGeometry(.11,.45,6,16), fur, lower, [0,-.38,0]);
+  mesh(sphere(.13), furDark, lower, [0,-.7,.02]);                       // pootje
+  g.rotation.z = side*.18;
+  return {g, lower};
+}
+const armL = arm(-1), armR = arm(1);
+
+// flesje in de linkerpoot
+const bottle = new THREE.Group(); bottle.position.set(0,-.75,.12); armL.lower.add(bottle);
+mesh(new THREE.CylinderGeometry(.11,.11,.32,20), glass, bottle, [0,0,0]);
+mesh(new THREE.CylinderGeometry(.111,.111,.13,20), label, bottle, [0,0,0]);
+mesh(new THREE.CylinderGeometry(.05,.08,.08,16), glass, bottle, [0,.2,0]);
+mesh(new THREE.CylinderGeometry(.055,.055,.07,16), cap, bottle, [0,.27,0]);
+
+// staart met ringen
+const tail = new THREE.Group(); tail.position.set(0, 1.05, -.35); bear.add(tail);
+{
+  let parent = tail;
+  for(let i=0;i<7;i++){
+    const seg = new THREE.Group(); seg.position.set(0, .08, -.13); seg.rotation.x = .2; parent.add(seg);
+    mesh(sphere(.17 - i*.012, 18, 14), i%2 ? mask : fur, seg, [0,0,0], [1,1,1.3]);
+    parent = seg;
+  }
+  tail.userData.root = tail;
+}
+
+// hoofd
+const head = new THREE.Group(); head.position.y = 2.55; bear.add(head);
+mesh(sphere(.6), fur, head, [0,0,0], [1.12,.95,.95]);
+// lichte wangen / pluimen opzij
+mesh(sphere(.3), furLight, head, [-.48,-.15,.22], [1.1,.8,.7], [0,0,.5]);
+mesh(sphere(.3), furLight, head, [ .48,-.15,.22], [1.1,.8,.7], [0,0,-.5]);
+// voorhoofdstreep
+mesh(sphere(.18), furDark, head, [0,.3,.47], [.5,1.1,.18], [-.5,0,0]);
+// masker
+mesh(sphere(.25), mask, head, [-.24,.05,.47], [1.3,.85,.45], [0,0,-.25]);
+mesh(sphere(.25), mask, head, [ .24,.05,.47], [1.3,.85,.45], [0,0, .25]);
+// witte wenkbrauwen boven het masker
+mesh(sphere(.14), furLight, head, [-.25,.25,.45], [1.3,.45,.4], [0,0,-.25]);
+mesh(sphere(.14), furLight, head, [ .25,.25,.45], [1.3,.45,.4], [0,0, .25]);
+// ogen (groot en verschrikt)
+const eyes = [];
+for(const s of [-1,1]){
+  const e = new THREE.Group(); e.position.set(s*.23,.06,.565); head.add(e);
+  mesh(sphere(.115), eyeWhite, e, [0,0,0], [1,1,.6]);
+  mesh(sphere(.06), black, e, [0,0,.055], [1,1,.6]);
+  mesh(sphere(.018,8,6), eyeWhite, e, [.02,.025,.09]);                  // glinstering
+  const lid = mesh(sphere(.12), mask, e, [0,.0,0], [1.05,.0,.7]);        // ooglid (knipperen)
+  e.userData.lid = lid; eyes.push(e);
+}
+// snuit
+mesh(sphere(.27), furLight, head, [0,-.2,.47], [1,.75,.95]);
+const nose = mesh(sphere(.08), black, head, [0,-.12,.73], [1.3,.9,.9]);
+// bekje met tandjes
+mesh(sphere(.1), M(0x3a1a1a), head, [0,-.34,.62], [1.3,.45,.5]);
+for(const s of [-1,1]) mesh(new THREE.ConeGeometry(.025,.07,8), eyeWhite, head, [s*.06,-.31,.67], [1,1,1], [Math.PI,0,0]);
+// snorharen
+const whiskerMat = new THREE.LineBasicMaterial({color:0xf2f2f2});
+for(const s of [-1,1]) for(let i=0;i<3;i++){
+  const pts = [new THREE.Vector3(s*.12,-.18-i*.03,.66), new THREE.Vector3(s*.6,-.1-i*.08,.55)];
+  head.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), whiskerMat));
+}
+// oren
+for(const s of [-1,1]){
+  const ear = new THREE.Group(); ear.position.set(s*.42,.45,-.05); ear.rotation.z = -s*.35; head.add(ear);
+  mesh(sphere(.18), fur, ear, [0,0,0], [1,1.15,.45]);
+  mesh(sphere(.12), furLight, ear, [0,-.01,.05], [1,1.1,.3]);
+}
+// sigaar
+const cigar = new THREE.Group(); cigar.position.set(.12,-.3,.68); cigar.rotation.set(.1, .9, -.25); head.add(cigar);
+mesh(new THREE.CylinderGeometry(.03,.03,.42,12), cigarMat, cigar, [0,.21,0], [1,1,1], [0,0,0]).rotation.z = 0;
+cigar.children[0].rotation.x = Math.PI/2; cigar.children[0].position.set(0,0,.21);
+const tip = mesh(new THREE.CylinderGeometry(.031,.031,.03,12), ember, cigar, [0,0,.43], [1,1,1], [Math.PI/2,0,0]);
+const tipLight = new THREE.PointLight(0xff5a20, .6, 1.2); tip.add(tipLight);
+
+// rook
+const smoke = [];
+const smokeMat = new THREE.MeshBasicMaterial({color:0xbfc4cc, transparent:true, opacity:.25, depthWrite:false});
+for(let i=0;i<14;i++){
+  const p = new THREE.Mesh(sphere(.06,10,8), smokeMat.clone());
+  p.userData.t = i/14; scene.add(p); smoke.push(p);
+}
+
+// ---------- interactie ----------
+let rotY = -.35, targetY = -.35, rotX = 0, targetX = 0, dragging = false, lastX = 0, lastY = 0, moved = 0;
+const el = renderer.domElement;
+el.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; moved = 0; el.setPointerCapture(e.pointerId); });
+el.addEventListener('pointermove', e => {
+  if(!dragging) return;
+  const dx = e.clientX-lastX, dy = e.clientY-lastY; moved += Math.abs(dx)+Math.abs(dy);
+  targetY += dx*.01; targetX = Math.max(-.35, Math.min(.35, targetX + dy*.004));
+  lastX = e.clientX; lastY = e.clientY;
+});
+el.addEventListener('pointerup', e => { dragging = false; if(moved < 6) poke(e); });
+
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const quotes = ['Dorst? Ik wijs je de weg.','De drankwinkel is die kant op!','Nog één flesje voor onderweg?','Proost! 🍻','Rustig, ik ben een wasbeer.','Wie trakteert?'];
+let wave = 0, startle = 0, qi = 0, bubbleTimer;
+function poke(e){
+  ndc.set(e.clientX/innerWidth*2-1, -(e.clientY/innerHeight)*2+1);
+  raycaster.setFromCamera(ndc, camera);
+  if(raycaster.intersectObject(bear, true).length){
+    wave = 1; startle = 1;
+    const b = document.getElementById('bubble');
+    b.textContent = quotes[qi++ % quotes.length]; b.classList.add('show');
+    clearTimeout(bubbleTimer); bubbleTimer = setTimeout(()=>b.classList.remove('show'), 2200);
+  }
+}
+
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); fitCamera(); });
+
+// ---------- animatie ----------
+const clock = new THREE.Clock();
+let nextBlink = 2, blinkT = -1;
+const tipWorld = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  if(!dragging) targetY += dt*.15;
+  rotY += (targetY-rotY)*.12; rotX += (targetX-rotX)*.12;
+  bear.rotation.y = rotY; bear.rotation.x = rotX*.4;
+
+  // ademen & wiegen
+  torso.scale.set(1+Math.sin(t*2)*.012, 1+Math.sin(t*2)*.02, 1);
+  head.position.y = 2.55 + Math.sin(t*2)*.02 + startle*.08;
+  head.rotation.z = Math.sin(t*.7)*.06;
+  head.rotation.y = Math.sin(t*.45)*.18;
+  bear.position.y = startle*.15*Math.sin(startle*Math.PI);
+
+  // staart zwiept
+  let s = tail; let i = 0;
+  while(s.children.find(c=>c.isGroup)){ s = s.children.find(c=>c.isGroup); s.rotation.y = Math.sin(t*2.2 - i*.5)*.18; i++; }
+
+  // flesje lichtjes heffen, rechterarm zwaait bij aantikken
+  armL.g.rotation.x = -.35 + Math.sin(t*1.3)*.08;
+  armR.g.rotation.z = .18 + wave*2.4;
+  armR.lower.rotation.z = wave*Math.sin(t*14)*.5;
+  wave = Math.max(0, wave - dt*.6);
+  startle = Math.max(0, startle - dt*2.5);
+
+  // knipperen
+  if(t > nextBlink && blinkT < 0) blinkT = 0;
+  if(blinkT >= 0){
+    blinkT += dt*7; const k = Math.sin(Math.min(blinkT,1)*Math.PI);
+    for(const e of eyes) e.userData.lid.scale.y = k*1.05;
+    if(blinkT >= 1){ blinkT = -1; nextBlink = t + 2 + Math.random()*3; }
+  }
+  for(const e of eyes) e.scale.setScalar(1 + startle*.25);
+
+  // gloeiend puntje + rook
+  ember.emissiveIntensity = 1.6 + Math.sin(t*3)*.6 + Math.random()*.3;
+  tipLight.intensity = .4 + Math.sin(t*3)*.15;
+  tip.getWorldPosition(tipWorld);
+  for(const p of smoke){
+    p.userData.t += dt*.35; if(p.userData.t > 1){ p.userData.t -= 1; p.userData.ox = (Math.random()-.5)*.1; }
+    const u = p.userData.t;
+    p.position.set(tipWorld.x + Math.sin(u*6+t)*.08*u + (p.userData.ox||0), tipWorld.y + u*1.1, tipWorld.z);
+    p.scale.setScalar(.6 + u*2.2);
+    p.material.opacity = .28*(1-u)*Math.min(1,u*6);
+  }
+
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
